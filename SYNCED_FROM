@@ -1,6 +1,6 @@
 # F3RP70 Linux 6.12 BSP export manifest (deterministic)
 bsp_version: 0.1.0
-source_commit: 97d41f827f9c8e0458cd279757e1467e9b70659f
+source_commit: 075a64e86286e792840829bee6e41099f117f260
 base_kernel_version: v6.12.111-cip32
 base_kernel_commit: f721d8d6df5972522a35438cf356d6a41836aff1
 file_count: 163
@@ -152,7 +152,7 @@ c4327111a9db22d512a60f1e8336fcd5330ef2e8e8a003e3a2d16448a61cf5c3  drivers/f3rp70
 16e4f942280e0325903ef87df9fb92072c80a44d5fa75a76d8532eac25331bbf  dts/bindings/rtc/ykgw,rtc-ctrl-1.0.yaml
 d13e575b70d829573860c4c004c22328944c6fc430b2ea7b2ae0bb0226667159  dts/bindings/spi/ykgw,f3rp70-spi-port.yaml
 ea260f7a897ab7e1d59611d872d5f4f6af1dcecf1da5ee0b486b1189140abc7f  dts/bindings/sram/ykgw,f3rp70-sram-log.yaml
-68fa503a43b99938b32435a553056baa353e6afb17023053d462bbae2e21d0a0  dts/xilinx/zynq-f3rp70.dts
+3b1bc29ba4b7b48cb95c4d715715283232032822aabf7235f42ca12235f72e8d  dts/xilinx/zynq-f3rp70.dts
 0e775c7225d91c5a8c5f78546637d77cf39a45df97b51e38768087c210674574  patches/6.12/0001-net-phy-micrel-use-8ms-flp-on-f3rp70.patch
 17840b47898cbb187e644a74e41ac7e3b45877e9e5f7739a3e25353469d3d586  patches/6.12/0002-ipc-add-f3rp70-kernel-buffer-send.patch
 5b550bf342487d245bd605e3e7bb4033e14dd0c7e03724b63f649c83175a978f  patches/6.12/rt-6.12.111-rt21.sha256
