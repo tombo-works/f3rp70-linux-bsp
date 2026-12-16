@@ -1,0 +1,21 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 Tombo Works
+#
+# udev rules for Yokogawa F3RP70 M3 character devices and RTC.
+# Install to /etc/udev/rules.d/99-f3rp70.rules on systemd/udev systems.
+
+# M3 subsystem misc character devices (compatible with libm3.so.1 userland ABI)
+SUBSYSTEM=="misc", KERNEL=="m3sysctl", MODE="0666"
+SUBSYSTEM=="misc", KERNEL=="m3io",     MODE="0666"
+SUBSYSTEM=="misc", KERNEL=="m3cpu",    MODE="0666"
+SUBSYSTEM=="misc", KERNEL=="m3ras",    MODE="0666"
+SUBSYSTEM=="misc", KERNEL=="m3dev",    MODE="0666"
+SUBSYSTEM=="misc", KERNEL=="m3wdt",    MODE="0666"
+SUBSYSTEM=="misc", KERNEL=="m3mcom",   MODE="0666"
+SUBSYSTEM=="misc", KERNEL=="m3flnet",  MODE="0666"
+
+# Optional Ethernet PHY diagnostic device (root-only by default)
+SUBSYSTEM=="misc", KERNEL=="f3rp70-phy-dump", MODE="0600"
+
+# Ensure /dev/rtc symlink points to the F3RP70 PL-bridge RTC
+SUBSYSTEM=="rtc", ATTR{name}=="f3rp70-rtc*", SYMLINK+="rtc"

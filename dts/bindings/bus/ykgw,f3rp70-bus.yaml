@@ -1,0 +1,77 @@
+# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
+%YAML 1.2
+---
+$id: http://devicetree.org/schemas/bus/ykgw,f3rp70-bus.yaml#
+$schema: http://devicetree.org/meta-schemas/core.yaml#
+
+title: Yokogawa F3RP70 Shared Bus Owner
+
+maintainers:
+  - ryota.kinukawa@tombo-works.com
+
+description: |
+  The shared bus owner manages the nine F3RP70 shared bus and PL MMIO regions
+  (BIC low/high split around the syshw LED registers, COM, SYS, MOD, legacy
+  interrupt polling table, 4 KiB DMA buffer, FL-net FLC DPRAM, and PL ICR
+  alarm controller), provides typed get/put APIs to M3 functional drivers, and
+  registers child devices for m3io, m3cpu, m3ras, and m3wdt.
+
+properties:
+  compatible:
+    const: ykgw,f3rp70-bus
+
+  reg:
+    items:
+      - description: BIC low window (0x40100000..0x40100227, before syshw LED regs)
+      - description: BIC high window (0x4010022c..0x401005bf, bank 0/1 & IODMAC)
+      - description: CPU communication area (COM, 32 KiB)
+      - description: System information table (SYS, 4 KiB)
+      - description: Module descriptor table (MOD, 8 KiB)
+      - description: Legacy interrupt polling table (F3IPB_T, 8 KiB)
+      - description: On-chip BIC DMA work buffer (4 KiB)
+      - description: On-chip FL-net FLC DPRAM (40,208 bytes)
+      - description: PL interrupt controller / alarm status registers (PL ICR)
+
+  reg-names:
+    items:
+      - const: bic-low
+      - const: bic-high
+      - const: com
+      - const: sys
+      - const: mod
+      - const: irq-table
+      - const: dma-buf
+      - const: flc-buf
+      - const: pl-icr
+
+  interrupts:
+    minItems: 1
+    items:
+      - description: Shared I/O bus interrupt (SPI 30) passed to m3io.
+      - description: CPU command interrupt (SPI 31) passed to m3cpu.
+      - description: BIC power/line fail interrupt (SPI 29) passed to m3ras.
+      - description: PL ICR heat/battery alarm interrupt (SPI 54) passed to m3ras.
+
+  interrupt-names:
+    minItems: 1
+    items:
+      - const: io
+      - const: cmd
+      - const: fail
+      - const: alarm
+
+  ykgw,syshw:
+    $ref: /schemas/types.yaml#/definitions/phandle
+    description: Optional phandle to the F3RP70 system hardware owner node.
+
+  ykgw,sram:
+    $ref: /schemas/types.yaml#/definitions/phandle
+    description: Optional phandle to the F3RP70 SRAM log owner node.
+
+required:
+  - compatible
+  - reg
+  - reg-names
+  - interrupts
+
+additionalProperties: false

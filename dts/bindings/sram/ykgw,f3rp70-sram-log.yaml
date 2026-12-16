@@ -1,0 +1,36 @@
+# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
+%YAML 1.2
+---
+$id: http://devicetree.org/schemas/sram/ykgw,f3rp70-sram-log.yaml#
+$schema: http://devicetree.org/meta-schemas/core.yaml#
+
+title: Yokogawa F3RP70 SRAM Log and MTD Owner
+
+maintainers:
+  - ryota.kinukawa@tombo-works.com
+
+description: |
+  The F3RP70 SRAM owner acquires the complete 8 MiB region once. The first
+  7.5 MiB is exposed as the writable "user sram" MTD partition. The final
+  512 KiB remains reserved; the log occupies its final 256 KiB.
+
+properties:
+  compatible:
+    const: ykgw,f3rp70-sram-log
+
+  reg:
+    maxItems: 1
+    description: The 8 MiB SRAM region at 0x70000000.
+
+  partitions:
+    $ref: /schemas/mtd/partitions/fixed-partitions.yaml#
+    description: |
+      Exactly one writable partition is required, at offset 0 with size
+      7.5 MiB and label "user sram". The remaining 512 KiB is not exported.
+
+required:
+  - compatible
+  - reg
+  - partitions
+
+additionalProperties: false

@@ -1,0 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# Optional PREEMPT_RT patch for linux-cip v6.12.111-cip32 (f721d8d6df5972522a35438cf356d6a41836aff1)
+# URL: https://cdn.kernel.org/pub/linux/kernel/projects/rt/6.12/older/patch-6.12.111-rt21.patch.xz
+8b9b7b59f0372e1e70b5fd99729765d335928ef0a0196fb1e869afc45fc69b55  patch-6.12.111-rt21.patch.xz

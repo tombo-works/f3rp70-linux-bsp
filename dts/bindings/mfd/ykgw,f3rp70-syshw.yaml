@@ -1,0 +1,55 @@
+# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
+%YAML 1.2
+---
+$id: http://devicetree.org/schemas/mfd/ykgw,f3rp70-syshw.yaml#
+$schema: http://devicetree.org/meta-schemas/core.yaml#
+
+title: Yokogawa F3RP70 System Hardware Owner
+
+maintainers:
+  - ryota.kinukawa@tombo-works.com
+
+description: |
+  The system hardware owner provides LED, BIC, and optional BRM register
+  resources, switch GPIOs, and references to the SD1 and SD2 controllers.
+
+properties:
+  compatible:
+    const: ykgw,f3rp70-syshw
+
+  reg:
+    minItems: 2
+    maxItems: 3
+
+  reg-names:
+    items:
+      - const: led
+      - const: bic
+      - const: brm
+    minItems: 2
+
+  ykgw,sd1-controller:
+    $ref: /schemas/types.yaml#/definitions/phandle
+    description: Phandle to the SD1 host controller.
+
+  ykgw,sd2-controller:
+    $ref: /schemas/types.yaml#/definitions/phandle
+    description: Phandle to the SD2 host controller.
+
+  ykgw,sram:
+    $ref: /schemas/types.yaml#/definitions/phandle
+    description: Optional phandle to the F3RP70 SRAM owner node.
+
+  rotsw-gpios:
+    minItems: 4
+    maxItems: 4
+
+required:
+  - compatible
+  - reg
+  - reg-names
+  - ykgw,sd1-controller
+  - ykgw,sd2-controller
+  - rotsw-gpios
+
+additionalProperties: false

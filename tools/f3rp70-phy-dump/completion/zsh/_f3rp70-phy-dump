@@ -1,0 +1,20 @@
+#compdef f3rp70-phy-dump
+# SPDX-License-Identifier: GPL-2.0-only
+
+_f3rp70_phy_dump_interfaces()
+{
+	local -a interfaces
+	interfaces=(/sys/class/net/*(N:t))
+	_describe 'network interface' interfaces
+}
+
+_f3rp70_phy_dump()
+{
+	_arguments \
+		'(-h --help)'{-h,--help}'[show usage and dependency status]' \
+		'--list[list selectable --show items]' \
+		'*--interface[select an interface]:IFNAME:_f3rp70_phy_dump_interfaces' \
+		'*--show[select report items]:ITEM:(phy phy.c22 phy.mmd phy.c22.00 phy.c22.02 phy.c22.03 phy.c22.04 phy.c22.05 phy.c22.09 phy.c22.0f phy.mmd.00:03 phy.mmd.00:04 phy.mmd.02:04 phy.mmd.02:05 phy.mmd.02:06 phy.mmd.02:08 phy.mmd.1c:23 converter converter.10 link)'
+}
+
+_f3rp70_phy_dump "$@"

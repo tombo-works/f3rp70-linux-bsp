@@ -1,0 +1,43 @@
+From: Copilot <223556219+Copilot@users.noreply.github.com>
+Subject: [PATCH] net: phy: micrel: use 8ms FLP timing on F3RP70
+
+On the tested F3RP70 setup, warm reboot can leave a KSZ9031 link up
+without working traffic. Set the FLP timing to the device's default
+8ms values instead of the 16ms erratum workaround values.
+
+The isolated change passed 30 warm boots per interface with the normal
+dual-interface configuration. Preserve the write order, error returns
+and subsequent auto-negotiation restart.
+
+This is a local F3RP70 policy, not a general replacement for the vendor's
+16ms recommendation with other link partners. It applies to all KSZ9031
+devices in this board-specific kernel; it is not gated on PHY revision.
+
+SPDX-License-Identifier: GPL-2.0-only
+Upstream: Not submitted (F3RP70-specific link-partner policy)
+Signed-off-by: Copilot <223556219+Copilot@users.noreply.github.com>
+---
+ drivers/net/phy/micrel.c | 6 +++---
+ 1 file changed, 3 insertions(+), 3 deletions(-)
+
+diff --git a/drivers/net/phy/micrel.c b/drivers/net/phy/micrel.c
+--- a/drivers/net/phy/micrel.c
++++ b/drivers/net/phy/micrel.c
+@@ -1075,14 +1075,14 @@ static int ksz9031_of_load_skew_values(struct phy_device *phydev,
+-/* Center KSZ9031RNX FLP timing at 16ms. */
++/* Use 8ms FLP timing for the F3RP70 link partners. */
+ static int ksz9031_center_flp_timing(struct phy_device *phydev)
+ {
+ 	int result;
+ 
+ 	result = phy_write_mmd(phydev, 0, MII_KSZ9031RN_FLP_BURST_TX_HI,
+-			       0x0006);
++			       0x0003);
+ 	if (result)
+ 		return result;
+ 
+ 	result = phy_write_mmd(phydev, 0, MII_KSZ9031RN_FLP_BURST_TX_LO,
+-			       0x1A80);
++			       0x4000);
+ 	if (result)
+ 		return result;

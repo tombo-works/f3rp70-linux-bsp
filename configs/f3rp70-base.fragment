@@ -1,0 +1,51 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 Tombo Works
+#
+# Yokogawa F3RP70 board mandatory kernel configuration fragment (OS/RT independent).
+# Merge on top of a target OS base defconfig (e.g. Nerves 2, Debian 13, multi_v7_defconfig).
+# Root filesystem choices (SquashFS/EROFS/ext4/initrd) and CONFIG_F3RP70_* (=y vs =m)
+# are intentionally left to the upper OS layer.
+
+# Disable power-management features unsupported/unsafe on F3RP70 PLC operation.
+# Note: Use a Zynq-only base defconfig; multi_v7_defconfig enables other SoCs
+# that force-select CONFIG_PM=y.
+# CONFIG_PM is not set
+# CONFIG_CPU_IDLE is not set
+# CONFIG_CPUFREQ_DT is not set
+
+# SoC, CPU, and VFP/NEON
+CONFIG_ARCH_ZYNQ=y
+CONFIG_SMP=y
+CONFIG_VFP=y
+CONFIG_VFPv3=y
+CONFIG_NEON=y
+
+# Console and device nodes
+CONFIG_DEVTMPFS=y
+CONFIG_DEVTMPFS_MOUNT=y
+CONFIG_SERIAL_XILINX_PS_UART=y
+CONFIG_SERIAL_XILINX_PS_UART_CONSOLE=y
+
+# Dual Gigabit Ethernet (GEM + KSZ9031 PHY + PL GMII2RGMII)
+CONFIG_MACB=y
+CONFIG_MICREL_PHY=y
+CONFIG_XILINX_GMII2RGMII=y
+
+# Board buses, flash, storage, watchdog, and RTC
+CONFIG_I2C_CADENCE=y
+CONFIG_SPI_ZYNQ_QSPI=y
+CONFIG_MTD_SPI_NOR=y
+CONFIG_MTD_SPI_NOR_SWP_KEEP=y
+CONFIG_MMC_SDHCI_OF_ARASAN=y
+CONFIG_GPIO_ZYNQ=y
+CONFIG_CADENCE_WATCHDOG=y
+CONFIG_RTC_CLASS=y
+CONFIG_NEW_LEDS=y
+CONFIG_LEDS_CLASS=y
+
+# SysV IPC (required by F3RP70 IPC notification patch and m3io/m3cpu/m3ras)
+CONFIG_SYSVIPC=y
+CONFIG_SYSVIPC_SYSCTL=y
+
+# OverlayFS support for read-only rootfs configurations
+CONFIG_OVERLAY_FS=y

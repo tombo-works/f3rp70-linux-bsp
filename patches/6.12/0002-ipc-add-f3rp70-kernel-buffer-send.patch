@@ -1,0 +1,177 @@
+From: Copilot <223556219+Copilot@users.noreply.github.com>
+Subject: [PATCH] ipc: add dedicated F3RP70 kernel-buffer SysV send helpers
+
+Keep the existing IPC functions and callers unchanged. Add a sleepable
+kernel-buffer loader and an exported IPC_NOWAIT sender for F3RP70.
+Preserve ordinary current credentials, IPC namespace, permission and
+LSM checks; return negative errno and do not retry.
+
+Maintain these dedicated additions when upstream IPC internals change.
+The patch body is the reviewed and measured q452 implementation.
+
+SPDX-License-Identifier: GPL-2.0-only
+Upstream: Not submitted (F3RP70-specific kernel producer interface)
+Signed-off-by: Copilot <223556219+Copilot@users.noreply.github.com>
+---
+diff --git a/ipc/msg.c b/ipc/msg.c
+--- a/ipc/msg.c
++++ b/ipc/msg.c
+@@ -958,6 +958,88 @@
+ 	return err;
+ }
+ 
++/**
++ * f3rp70_do_msgsnd - send kernel text to a SysV queue without waiting for space
++ * @msqid: queue identifier in the current IPC namespace
++ * @mtype: positive message type
++ * @mtext: valid kernel text, or NULL for an empty message
++ * @msgsz: text length in bytes, excluding mtype
++ *
++ * Uses current credentials and ordinary SysV permission/LSM checks.
++ * The source buffer need only remain valid until this call returns.
++ * Keep this dedicated IPC_NOWAIT path aligned with do_msgsnd on kernel updates.
++ * Context: sleepable; allocation and locking can sleep even with IPC_NOWAIT.
++ * Return: zero when accepted by the queue/receiver, or a negative errno.
++ * A full queue returns -EAGAIN. This function does not retry.
++ */
++long f3rp70_do_msgsnd(int msqid, long mtype, const void *mtext, size_t msgsz)
++{
++	struct ipc_namespace *ns = current->nsproxy->ipc_ns;
++	struct msg_queue *msq;
++	struct msg_msg *msg;
++	int err;
++	DEFINE_WAKE_Q(wake_q);
++
++	might_sleep();
++	if (msgsz > ns->msg_ctlmax || (long)msgsz < 0 || msqid < 0 ||
++	    mtype < 1 || (msgsz && !mtext))
++		return -EINVAL;
++
++	msg = f3rp70_load_msg(mtext, msgsz);
++	if (IS_ERR(msg))
++		return PTR_ERR(msg);
++	msg->m_type = mtype;
++	msg->m_ts = msgsz;
++
++	rcu_read_lock();
++	msq = msq_obtain_object_check(ns, msqid);
++	if (IS_ERR(msq)) {
++		err = PTR_ERR(msq);
++		goto out_unlock1;
++	}
++
++	ipc_lock_object(&msq->q_perm);
++
++	err = -EACCES;
++	if (ipcperms(ns, &msq->q_perm, 0222))
++		goto out_unlock0;
++	if (!ipc_valid_object(&msq->q_perm)) {
++		err = -EIDRM;
++		goto out_unlock0;
++	}
++	err = security_msg_queue_msgsnd(&msq->q_perm, msg, IPC_NOWAIT);
++	if (err)
++		goto out_unlock0;
++	if (!msg_fits_inqueue(msq, msgsz)) {
++		err = -EAGAIN;
++		goto out_unlock0;
++	}
++
++	ipc_update_pid(&msq->q_lspid, task_tgid(current));
++	msq->q_stime = ktime_get_real_seconds();
++
++	if (!pipelined_send(msq, msg, &wake_q)) {
++		list_add_tail(&msg->m_list, &msq->q_messages);
++		msq->q_cbytes += msgsz;
++		msq->q_qnum++;
++		percpu_counter_add_local(&ns->percpu_msg_bytes, msgsz);
++		percpu_counter_add_local(&ns->percpu_msg_hdrs, 1);
++	}
++
++	err = 0;
++	msg = NULL;
++
++out_unlock0:
++	ipc_unlock_object(&msq->q_perm);
++	wake_up_q(&wake_q);
++out_unlock1:
++	rcu_read_unlock();
++	if (msg)
++		free_msg(msg);
++	return err;
++}
++EXPORT_SYMBOL_GPL(f3rp70_do_msgsnd);
++
+ long ksys_msgsnd(int msqid, struct msgbuf __user *msgp, size_t msgsz,
+ 		 int msgflg)
+ {
+diff --git a/ipc/msgutil.c b/ipc/msgutil.c
+--- a/ipc/msgutil.c
++++ b/ipc/msgutil.c
+@@ -125,6 +125,45 @@
+ 	free_msg(msg);
+ 	return ERR_PTR(err);
+ }
++
++/**
++ * f3rp70_load_msg - prepare a SysV message from a kernel buffer
++ * @src: valid kernel text, or NULL when @len is zero
++ * @len: text length in bytes
++ *
++ * Context: sleepable.
++ * Return: an allocated message owned by the caller, or an ERR_PTR on failure.
++ * The caller must set m_type and m_ts before sending the message.
++ */
++struct msg_msg *f3rp70_load_msg(const void *src, size_t len)
++{
++	struct msg_msg *msg;
++	struct msg_msgseg *seg;
++	size_t alen;
++	int err;
++
++	msg = alloc_msg(len);
++	if (!msg)
++		return ERR_PTR(-ENOMEM);
++
++	alen = min(len, DATALEN_MSG);
++	if (alen)
++		memcpy(msg + 1, src, alen);
++	for (seg = msg->next; seg; seg = seg->next) {
++		len -= alen;
++		src = (const char *)src + alen;
++		alen = min(len, DATALEN_SEG);
++		memcpy(seg + 1, src, alen);
++	}
++
++	err = security_msg_msg_alloc(msg);
++	if (err) {
++		free_msg(msg);
++		return ERR_PTR(err);
++	}
++	return msg;
++}
++
+ #ifdef CONFIG_CHECKPOINT_RESTORE
+ struct msg_msg *copy_msg(struct msg_msg *src, struct msg_msg *dst)
+ {
+diff --git a/ipc/util.h b/ipc/util.h
+--- a/ipc/util.h
++++ b/ipc/util.h
+@@ -197,6 +197,7 @@
+ 
+ extern void free_msg(struct msg_msg *msg);
+ extern struct msg_msg *load_msg(const void __user *src, size_t len);
++struct msg_msg *f3rp70_load_msg(const void *src, size_t len);
+ extern struct msg_msg *copy_msg(struct msg_msg *src, struct msg_msg *dst);
+ extern int store_msg(void __user *dest, struct msg_msg *msg, size_t len);
+ 
+diff --git a/include/linux/msg.h b/include/linux/msg.h
+--- a/include/linux/msg.h
++++ b/include/linux/msg.h
+@@ -15,4 +15,6 @@
+ 	/* the actual message follows immediately */
+ };
+ 
++long f3rp70_do_msgsnd(int msqid, long mtype, const void *mtext, size_t msgsz);
++
+ #endif /* _LINUX_MSG_H */

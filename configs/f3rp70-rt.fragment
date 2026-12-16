@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 Tombo Works
+#
+# Optional PREEMPT_RT configuration delta for Yokogawa F3RP70.
+# Apply on top of f3rp70-base.fragment only when building a PREEMPT_RT kernel.
+# Note: Do not set "# CONFIG_PREEMPT is not set" here so this fragment remains
+# compatible with both external RT patches (cip32+rt21) and mainline RT choice (cip38+).
+
+CONFIG_EXPERT=y
+CONFIG_PREEMPT_RT=y
+CONFIG_HIGH_RES_TIMERS=y
+CONFIG_NO_HZ_IDLE=y

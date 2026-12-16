@@ -1,0 +1,261 @@
+// SPDX-License-Identifier: GPL-2.0-only
+/*
+ * Copyright (C) 2015 Yokogawa Electric Corporation
+ * Copyright (C) 2026 Tombo Works
+ */
+/dts-v1/;
+#include "zynq-7000.dtsi"
+#include <dt-bindings/gpio/gpio.h>
+
+/ {
+	model = "Yokogawa e-RT3 F3RP70";
+	compatible = "ykgw,f3rp7x", "xlnx,zynq-7000";
+
+	aliases {
+		ethernet0 = &gem0;
+		ethernet1 = &gem1;
+		gpio0 = &gpio0;
+		mtd0 = &nor_user;
+		mtd1 = &user_sram;
+		mtd2 = &qspi_reserved;
+		rtc0 = &rtc_bridge;
+		serial0 = &uart0;
+		spi0 = &qspi;
+		spi1 = &spi0;
+	};
+
+	chosen {
+		bootargs = "earlycon console=ttyPS0,115200 rdinit=/sbin/init vmalloc=512M";
+		stdout-path = "serial0:115200n8";
+	};
+
+	memory@0 {
+		device_type = "memory";
+		reg = <0x0 0x40000000>;
+	};
+};
+
+&adc {
+	status = "disabled";
+};
+
+&clkc {
+	fclk-enable = <0xf>;
+	ps-clk-frequency = <33333333>;
+};
+
+&gem0 {
+	/delete-property/ #address-cells;
+	/delete-property/ #size-cells;
+	phy-mode = "rgmii-id";
+	phy-handle = <&phy0>;
+	status = "okay";
+
+	mdio {
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		phy0: ethernet-phy@3 {
+			reg = <3>;
+		};
+
+		phy1: ethernet-phy@7 {
+			reg = <7>;
+		};
+
+		gmii2rgmii0: gmii-to-rgmii@1e {
+			compatible = "xlnx,gmii-to-rgmii-1.0";
+			reg = <30>;
+			phy-handle = <&phy0>;
+		};
+	};
+};
+
+&gem1 {
+	/delete-property/ #address-cells;
+	/delete-property/ #size-cells;
+	phy-mode = "rgmii-id";
+	phy-handle = <&phy1>;
+	status = "okay";
+
+	mdio {
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		gmii2rgmii1: gmii-to-rgmii@1f {
+			compatible = "xlnx,gmii-to-rgmii-1.0";
+			reg = <31>;
+			phy-handle = <&phy1>;
+		};
+	};
+};
+
+&gpio0 {
+	gpio-line-names = "UM_GPIO3", "", "", "", "", "", "", "", "", "UM_GPIO5",
+			  "", "", "UM_GPIO4", "UM_GPIO6", "", "", "ROTSW0", "ROTSW1", "ROTSW2", "ROTSW3",
+			  "", "", "XPUSHSW", "", "", "", "", "", "UM_GPIO0", "UM_GPIO1",
+			  "UM_GPIO2", "", "", "", "", "", "", "", "", "",
+			  "", "", "", "", "", "", "", "", "", "",
+			  "", "", "", "", "", "", "", "", "", "",
+			  "", "", "", "", "", "", "", "", "", "",
+			  "", "", "", "", "", "", "", "", "", "",
+			  "", "", "", "", "", "", "", "", "", "",
+			  "", "", "", "", "", "", "", "", "", "",
+			  "", "", "", "", "", "", "", "", "", "",
+			  "", "", "", "", "", "", "", "";
+};
+
+&i2c0 {
+	clock-frequency = <400000>;
+	status = "okay";
+};
+
+&i2c1 {
+	clock-frequency = <400000>;
+	status = "okay";
+};
+
+&qspi {
+	num-cs = <1>;
+	status = "okay";
+
+	flash@0 {
+		compatible = "n25q128a13", "jedec,spi-nor";
+		reg = <0>;
+		spi-max-frequency = <50000000>;
+		spi-rx-bus-width = <4>;
+		spi-tx-bus-width = <1>;
+
+		partitions {
+			compatible = "fixed-partitions";
+			#address-cells = <1>;
+			#size-cells = <1>;
+
+			qspi_reserved: partition@ff0000 {
+				label = "reserved";
+				reg = <0x00ff0000 0x00010000>;
+				read-only;
+			};
+		};
+	};
+};
+
+&sdhci0 {
+	bus-width = <4>;
+	max-frequency = <50000000>;
+	no-1-8-v;
+	no-mmc;
+	no-sdio;
+	status = "okay";
+};
+
+&sdhci1 {
+	bus-width = <4>;
+	max-frequency = <50000000>;
+	no-1-8-v;
+	no-mmc;
+	no-sdio;
+	status = "okay";
+};
+
+&spi0 {
+	num-cs = <4>;
+	status = "okay";
+
+	spi-port@0 {
+		compatible = "ykgw,f3rp70-spi-port";
+		reg = <0>;
+		spi-max-frequency = <25000000>;
+		spi-rx-bus-width = <1>;
+		spi-tx-bus-width = <1>;
+		status = "okay";
+	};
+};
+
+&uart0 {
+	status = "okay";
+};
+
+&watchdog0 {
+	reset-on-timeout;
+};
+
+&amba {
+	f3rp70_bus: f3rp70-bus@40100000 {
+		compatible = "ykgw,f3rp70-bus";
+		reg = <0x40100000 0x00000228>,
+		      <0x4010022c 0x00000394>,
+		      <0x40140000 0x00008000>,
+		      <0x40148000 0x00001000>,
+		      <0x40149000 0x00002000>,
+		      <0x4014c000 0x00002000>,
+		      <0x4014e000 0x00001000>,
+		      <0x40150000 0x00009d10>,
+		      <0x48000000 0x00000100>;
+		reg-names = "bic-low", "bic-high", "com", "sys", "mod",
+			    "irq-table", "dma-buf", "flc-buf", "pl-icr";
+		interrupt-parent = <&intc>;
+		interrupts = <0 30 4>, <0 31 4>, <0 29 4>, <0 54 4>;
+		interrupt-names = "io", "cmd", "fail", "alarm";
+		ykgw,syshw = <&syshw>;
+		ykgw,sram = <&sram>;
+		status = "okay";
+	};
+
+	rtc_bridge: rtc@48001000 {
+		compatible = "ykgw,rtc-ctrl-1.0";
+		reg = <0x48001000 0x1000>;
+	};
+
+	syshw: syshw@48002000 {
+		compatible = "ykgw,f3rp70-syshw";
+		reg = <0x48002000 0x20>,
+		      <0x40100228 0x4>,
+		      <0x51000000 0x1000>;
+		reg-names = "led", "bic", "brm";
+		ykgw,sd1-controller = <&sdhci1>;
+		ykgw,sd2-controller = <&sdhci0>;
+		ykgw,sram = <&sram>;
+		rotsw-gpios = <&gpio0 16 GPIO_ACTIVE_LOW>,
+			      <&gpio0 17 GPIO_ACTIVE_LOW>,
+			      <&gpio0 18 GPIO_ACTIVE_LOW>,
+			      <&gpio0 19 GPIO_ACTIVE_LOW>;
+		status = "okay";
+	};
+
+	flash@60000000 {
+		compatible = "cfi-flash";
+		reg = <0x60000000 0x10000000>;
+		bank-width = <2>;
+		linux,mtd-name = "cfi";
+		linux,part-probe = "ofpart";
+
+		partitions {
+			compatible = "fixed-partitions";
+			#address-cells = <1>;
+			#size-cells = <1>;
+
+			nor_user: partition@0 {
+				label = "user";
+				reg = <0x0 0x10000000>;
+			};
+		};
+	};
+
+	sram: sram@70000000 {
+		compatible = "ykgw,f3rp70-sram-log";
+		reg = <0x70000000 0x00800000>;
+		status = "okay";
+
+		partitions {
+			compatible = "fixed-partitions";
+			#address-cells = <1>;
+			#size-cells = <1>;
+
+			user_sram: partition@0 {
+				label = "user sram";
+				reg = <0x0 0x00780000>;
+			};
+		};
+	};
+};

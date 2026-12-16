@@ -1,0 +1,33 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# shellcheck disable=SC2207
+
+_f3rp70_phy_dump()
+{
+	local current previous interfaces
+	COMPREPLY=()
+	current=${COMP_WORDS[COMP_CWORD]}
+	previous=${COMP_WORDS[COMP_CWORD-1]}
+
+	case $previous in
+		--interface)
+			interfaces=
+			for path in /sys/class/net/*; do
+				[ -e "$path" ] || continue
+				interfaces="$interfaces ${path##*/}"
+			done
+			COMPREPLY=( $(compgen -W "$interfaces" -- "$current") )
+			return
+			;;
+		--show)
+			COMPREPLY=( $(compgen -W \
+				'phy phy.c22 phy.mmd phy.c22.00 phy.c22.02 phy.c22.03 phy.c22.04 phy.c22.05 phy.c22.09 phy.c22.0f phy.mmd.00:03 phy.mmd.00:04 phy.mmd.02:04 phy.mmd.02:05 phy.mmd.02:06 phy.mmd.02:08 phy.mmd.1c:23 converter converter.10 link' \
+				-- "$current") )
+			return
+			;;
+	esac
+
+	COMPREPLY=( $(compgen -W '-h --help --list --interface --show' -- "$current") )
+}
+
+complete -F _f3rp70_phy_dump f3rp70-phy-dump

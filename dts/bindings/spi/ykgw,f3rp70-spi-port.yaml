@@ -1,0 +1,54 @@
+# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
+%YAML 1.2
+---
+$id: http://devicetree.org/schemas/spi/ykgw,f3rp70-spi-port.yaml#
+$schema: http://devicetree.org/meta-schemas/core.yaml#
+
+title: Yokogawa F3RP70 external SPI port (local legacy interface)
+
+maintainers:
+  - ryota.kinukawa@tombo-works.com
+
+description: |
+  Local description of the F3RP70 SPI0 external port formerly exposed as
+  /dev/spidev1.0 by the vendor 4.14 kernel. It identifies the board port,
+  not an attached chip or a generic upstream spidev binding. The attached
+  equipment and its protocol remain unspecified. Userspace explicitly
+  binds this port using driver_override after checking board identity.
+  The 25 MHz limit preserves the old DTS setting, not a verified electrical
+  limit. Initial mode is 0, MSB first, active-low CS, with single data lines.
+  Enabling the node entails controller setup even without data transfers.
+
+allOf:
+  - $ref: spi-peripheral-props.yaml#
+
+properties:
+  compatible:
+    const: ykgw,f3rp70-spi-port
+
+  reg:
+    items:
+      - const: 0
+
+  spi-max-frequency:
+    const: 25000000
+
+  spi-rx-bus-width:
+    const: 1
+
+  spi-tx-bus-width:
+    const: 1
+
+  spi-cpha: false
+  spi-cpol: false
+  spi-cs-high: false
+  spi-lsb-first: false
+
+required:
+  - compatible
+  - reg
+  - spi-max-frequency
+  - spi-rx-bus-width
+  - spi-tx-bus-width
+
+unevaluatedProperties: false

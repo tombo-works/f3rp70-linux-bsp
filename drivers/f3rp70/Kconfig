@@ -1,0 +1,125 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 Tombo Works
+
+menuconfig F3RP70_DRIVERS
+	bool "Yokogawa F3RP70 board and M3 subsystem drivers"
+	depends on ARCH_ZYNQ || COMPILE_TEST
+	default y if ARCH_ZYNQ
+	help
+	  Enable kernel drivers for Yokogawa F3RP70 (Xilinx Zynq-7000) PLC
+	  hardware and M3 subsystem interfaces.
+
+if F3RP70_DRIVERS
+
+# ------------------------------------------------------------------------------
+# Level 1: Physical hardware owners (no M3 dependency)
+# ------------------------------------------------------------------------------
+
+config F3RP70_SYSHW
+	tristate "F3RP70 board system hardware driver (LEDs, rotary/mode switches)"
+	depends on I2C
+	help
+	  Level 1 physical hardware driver owning the F3RP70 I2C1 LEDs,
+	  rotary/mode switches, and board hardware status registers.
+
+config F3RP70_SRAM
+	tristate "F3RP70 battery-backed SRAM owner (MTD and log ring)"
+	depends on MTD
+	help
+	  Level 1 physical hardware driver owning the 8 MiB battery-backed
+	  SRAM, exposing the 7.5 MiB user MTD partition, system area, and
+	  256 KiB persistent log ring.
+
+config F3RP70_RTC
+	tristate "F3RP70 PL-bridge RTC driver (Y2038+ up to 2069)"
+	depends on RTC_CLASS
+	help
+	  Level 1 physical hardware RTC driver for the F3RP70 PL-bridged
+	  real-time clock controller (1970-2069 UTC).
+
+config F3RP70_BUS
+	tristate "F3RP70 PL/M3 backplane bus, DMA, IRQ, and CPU communication owner"
+	depends on OF && HAS_IOMEM
+	help
+	  Level 1 physical hardware driver owning the F3RP70 PL/M3 backplane
+	  bus access, IODMAC engine, IRQ routing, multi-CPU shared memory,
+	  and MFD child device registration.
+
+# ------------------------------------------------------------------------------
+# Level 2: Core M3 subsystem drivers
+# ------------------------------------------------------------------------------
+
+config F3RP70_M3SYSCTL
+	tristate "F3RP70 M3 system control interface (/dev/m3sysctl, /proc/m3log)"
+	depends on F3RP70_SYSHW && F3RP70_SRAM && LEDS_CLASS
+	help
+	  Level 2 facade driver providing /dev/m3sysctl and /proc/m3log for
+	  LEDs, switches, battery status, SD status, and persistent M3 logs.
+
+config F3RP70_M3IO
+	tristate "F3RP70 M3 I/O module access and DMA driver (/dev/m3io)"
+	depends on F3RP70_BUS && F3RP70_SRAM && F3RP70_SYSHW && SYSVIPC
+	help
+	  Level 2 driver providing /dev/m3io for F3RP70 backplane I/O module
+	  access, interrupts, DMA burst transfers, and SRAM backup/restore.
+
+config F3RP70_M3CPU
+	tristate "F3RP70 M3 multi-CPU communication driver (/dev/m3cpu)"
+	depends on F3RP70_BUS && F3RP70_SYSHW && SYSVIPC
+	help
+	  Level 2 driver providing /dev/m3cpu for multi-CPU information,
+	  inter-CPU signaling, shared communication area, and M-command client.
+
+config F3RP70_M3RAS
+	tristate "F3RP70 M3 RAS monitoring and fail-output driver (/dev/m3ras)"
+	depends on F3RP70_BUS && F3RP70_SRAM && SYSVIPC
+	help
+	  Level 2 driver providing /dev/m3ras for power/battery/overheat
+	  interrupt notifications, LR/CPU checks, reset, and FAIL contact output.
+
+config F3RP70_M3DEV
+	tristate "F3RP70 M3 internal RAM/SRAM/shared/link device driver (/dev/m3dev)"
+	depends on F3RP70_BUS && F3RP70_SRAM
+	help
+	  Level 2 driver providing /dev/m3dev for internal RAM/SRAM devices,
+	  multi-CPU shared devices, and link devices (L/W).
+
+config F3RP70_M3WDT
+	tristate "F3RP70 M3 watchdog timer driver (/dev/m3wdt)"
+	depends on F3RP70_BUS
+	help
+	  Level 2 driver providing /dev/m3wdt with RESET, HALT, and SIG
+	  expiration modes backed by the F3RP70 PL watchdog.
+
+# ------------------------------------------------------------------------------
+# Level 3: Upper communication server drivers
+# ------------------------------------------------------------------------------
+
+config F3RP70_M3MCOM
+	tristate "F3RP70 M3 M-command communication server (/dev/m3mcom)"
+	depends on F3RP70_BUS && F3RP70_M3CPU && F3RP70_M3DEV && F3RP70_M3IO && RTC_CLASS
+	help
+	  Level 3 server driver providing /dev/m3mcom and /proc/m3mcom for
+	  handling incoming inter-CPU M-commands.
+
+config F3RP70_M3FLNET
+	tristate "F3RP70 M3 FL-net communication driver (/dev/m3flnet)"
+	depends on F3RP70_BUS && F3RP70_M3DEV
+	help
+	  Level 3 driver providing /dev/m3flnet and /proc/m3flnet for FL-net
+	  (F3LX02-2N) cyclic refresh and message communication.
+
+# ------------------------------------------------------------------------------
+# Optional standalone diagnostic driver
+# ------------------------------------------------------------------------------
+
+config F3RP70_PHY_DUMP
+	tristate "F3RP70 Ethernet PHY MDIO/MMD diagnostic dump driver (optional)"
+	depends on MDIO_BUS
+	default n
+	help
+	  Standalone diagnostic driver providing /dev/f3rp70-phy-dump for
+	  read-only inspection of KSZ9031 MDIO/MMD registers. Leave disabled
+	  unless Ethernet PHY diagnostics are needed.
+
+endif # F3RP70_DRIVERS
