@@ -1,0 +1,24 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 Tombo Works
+#
+# Reference uEnv.txt example for Yokogawa F3RP70 (factory QSPI U-Boot).
+# Production uEnv.txt belongs to each upper OS repository (e.g. Nerves 2 A/B
+# boot or Debian 13 chkoverlay). Use this file only as a hardware reference.
+#
+# Key F3RP70 hardware boot parameters:
+#   - vmalloc=512M               : Required to map the 256 MiB parallel NOR flash
+#   - console=ttyPS0,115200      : PS UART0 serial console (add earlycon if needed)
+#   - f3rp70_rtc.allow_set_time=1: Needed on built-in (=y) kernels to permit RTC writes
+#   - log_buf_len=128K           : Optional if CONFIG_LOG_BUF_SHIFT>=17 is already set
+#   - Proven RAM load addresses  : zImage=0x04000000, DTB=0x08000000, initrd=0x09000000
+#   - Factory QSPI U-Boot note   : Uses "autoboot=" (2s stop window) when booted from SD
+
+# --- Example 1: SD partition 2 rootfs (e.g. Debian 13 / generic Linux) ---
+kernel_image=zImage
+devicetree_image=zynq-f3rp70.dtb
+bootargs=console=ttyPS0,115200 root=/dev/mmcblk0p2 rw rootwait vmalloc=512M f3rp70_rtc.allow_set_time=1
+uenvcmd=fatload mmc 0 0x04000000 ${kernel_image} && fatload mmc 0 0x08000000 ${devicetree_image} && bootz 0x04000000 - 0x08000000
+
+# --- Example 2: initramfs RAM boot (replace <HEX_SIZE> with rootfs byte size) ---
+# bootargs=earlycon console=ttyPS0,115200 rdinit=/sbin/init vmalloc=512M f3rp70_rtc.allow_set_time=1
+# uenvcmd=fatload mmc 0 0x04000000 zImage && fatload mmc 0 0x08000000 zynq-f3rp70.dtb && fatload mmc 0 0x09000000 rootfs.cpio.gz && bootz 0x04000000 0x09000000:<HEX_SIZE> 0x08000000

@@ -33,6 +33,8 @@ Nerves 2（組込 `=y` 標準）および Debian 13 `trixie` `armhf`（in-tree �
 | `tools/f3rp70-phy-dump/` | 独立診断 CLI `f3rp70-phy-dump`（`Makefile`・C ソース・bash/zsh 補完） |
 | `userspace/udev/99-f3rp70.rules` | `/dev/m3*`・`/dev/rtc` 向け udev ルール例 |
 | `userspace/modules-load.d/f3rp70.conf` | モジュール（`=m`）運用時の 3 段ロード順設定例 |
+| `userspace/modprobe.d/f3rp70.conf` | モジュール（`=m`）運用時の `f3rp70-rtc` 書込み許可設定例 |
+| `boot/uEnv.txt.example` | 工場出荷 QSPI U-Boot 向け `uEnv.txt`・推奨 `bootargs` 参考例（本番 `uEnv.txt` は上位 OS 側で管理） |
 | `scripts/apply-to-kernel.sh` | Linux 6.12 カーネルツリーへのべき等適用スクリプト |
 | `docs/` | [アーキテクチャ](docs/architecture.md) / [libm3 互換契約](docs/libm3-compatibility.md) / [Y2038 ガイド](docs/y2038.md) |
 | `VERSION` / `SYNCED_FROM` | セマンティックバージョンおよびエクスポート元マニフェスト（SHA-256） |
@@ -60,9 +62,14 @@ ARCH=arm scripts/kconfig/merge_config.sh -m .config \
 - **Nerves 2（組込 `=y` 標準）**:
   - 常駐 12 ドライバを `CONFIG_F3RP70_*=y` に設定して `zImage` へ組み込みます。
   - `=y` 時は Level 1（`device_initcall`）→ Level 2（`device_initcall`＋`EPROBE_DEFER` / `m3dev`: `late_initcall`）→ Level 3（`late_initcall_sync`）の 3 段順で自動初期化されます。
+  - RTC への時刻書込みを許可するため、カーネル `bootargs` へ `f3rp70_rtc.allow_set_time=1` を付与してください。
 - **Debian 13 `trixie` `armhf`（in-tree `=m` 標準）**:
   - 常駐 12 ドライバを `CONFIG_F3RP70_*=m` に設定します。in-tree ビルドのため `.ko` は `intree: Y` / taint 0 となります。
-  - `userspace/udev/99-f3rp70.rules` および `userspace/modules-load.d/f3rp70.conf` を配置してください。
+  - `userspace/udev/99-f3rp70.rules`、`userspace/modules-load.d/f3rp70.conf`、および `userspace/modprobe.d/f3rp70.conf` を配置してください。
+- **推奨 `bootargs` と U-Boot 注意点（詳細例: [boot/uEnv.txt.example](boot/uEnv.txt.example)）**:
+  - ベース設定は Zynq 単体 defconfig を使用してください（`multi_v7_defconfig` は他社 SoC が `CONFIG_PM=y` を強制選択します）。
+  - 推奨 `bootargs`: `console=ttyPS0,115200 vmalloc=512M`（256 MiB 並列 NOR Flash 必須）、`=y` 時は＋`f3rp70_rtc.allow_set_time=1`（`CONFIG_LOG_BUF_SHIFT=17`［128 KiB］により `printk` 起動ログのドロップを防止）。
+  - 実証済み RAM 配置: `zImage` `0x04000000` / `zynq-f3rp70.dtb` `0x08000000` / initramfs `0x09000000`。
 - **独立診断ドライバ（`CONFIG_F3RP70_PHY_DUMP`）**:
   - 既定は `n` です。Ethernet PHY 診断が必要な場合のみ `=m` または `=y` を有効化し、`tools/f3rp70-phy-dump/` で CLI をクロスビルドします。
 
