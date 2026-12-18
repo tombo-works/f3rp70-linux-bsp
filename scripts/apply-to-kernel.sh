@@ -74,8 +74,7 @@ if [ "$SKIP_PATCHES" -eq 0 ]; then
 	patches=("$BSP_DIR"/patches/6.12/*.patch)
 	shopt -u nullglob
 	if [ "${#patches[@]}" -gt 0 ]; then
-		IFS=$'\n' sorted_patches=($(LC_ALL=C printf '%s\n' "${patches[@]}" | sort))
-		unset IFS
+		mapfile -t sorted_patches < <(LC_ALL=C printf '%s\n' "${patches[@]}" | sort)
 		for p in "${sorted_patches[@]}"; do
 			pname="$(basename "$p")"
 			if patch -d "$KERNEL_DIR" -p1 -R --dry-run --force --silent < "$p" >/dev/null 2>&1; then
@@ -102,6 +101,7 @@ fi
 
 cp "$DTS_SRC" "$DTS_DST"
 if ! grep -Fq "zynq-f3rp70.dtb" "$DTS_MK"; then
+	# shellcheck disable=SC2016
 	printf '\ndtb-$(CONFIG_ARCH_ZYNQ) += zynq-f3rp70.dtb\n' >> "$DTS_MK"
 	echo "[apply-to-kernel] added zynq-f3rp70.dtb to arch/arm/boot/dts/xilinx/Makefile"
 else

@@ -1,0 +1,46 @@
+# SPDX-FileCopyrightText: 2026 Tombo Works
+# SPDX-License-Identifier: GPL-2.0-only
+
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+
+jobs:
+  checks:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check shell script syntax and shellcheck
+        run: |
+          bash -n scripts/apply-to-kernel.sh
+          shellcheck scripts/apply-to-kernel.sh
+
+      - name: Test apply-to-kernel.sh idempotency on mock tree
+        run: |
+          tmpdir=$(mktemp -d)
+          trap 'rm -rf "$tmpdir"' EXIT
+          mkdir -p "$tmpdir/drivers" "$tmpdir/arch/arm/boot/dts/xilinx"
+          printf 'menu "Device Drivers"\n\nsource "drivers/dpll/Kconfig"\n\nendmenu\n' > "$tmpdir/drivers/Kconfig"
+          printf '# mock Makefile\nobj-y += base/\n' > "$tmpdir/drivers/Makefile"
+          printf '# mock Makefile\ndtb-$(CONFIG_ARCH_ZYNQ) += zynq-zed.dtb\n' > "$tmpdir/arch/arm/boot/dts/xilinx/Makefile"
+
+          ./scripts/apply-to-kernel.sh "$tmpdir" --skip-patches
+          cp "$tmpdir/drivers/Kconfig" "$tmpdir/Kconfig.1"
+          cp "$tmpdir/drivers/Makefile" "$tmpdir/Makefile.1"
+          cp "$tmpdir/arch/arm/boot/dts/xilinx/Makefile" "$tmpdir/dts.Makefile.1"
+
+          ./scripts/apply-to-kernel.sh "$tmpdir" --skip-patches
+          diff -u "$tmpdir/Kconfig.1" "$tmpdir/drivers/Kconfig"
+          diff -u "$tmpdir/Makefile.1" "$tmpdir/drivers/Makefile"
+          diff -u "$tmpdir/dts.Makefile.1" "$tmpdir/arch/arm/boot/dts/xilinx/Makefile"
+          test -f "$tmpdir/arch/arm/boot/dts/xilinx/zynq-f3rp70.dts"
+          test -f "$tmpdir/drivers/f3rp70/Kconfig"
+          test -f "$tmpdir/drivers/f3rp70/Makefile"
+
+      - name: Check REUSE compliance
+        uses: fsfe/reuse-action@v5

@@ -1,0 +1,46 @@
+version = 1
+SPDX-PackageName = "f3rp70-linux-bsp"
+SPDX-PackageSupplier = "Tombo Works"
+SPDX-PackageDownloadLocation = "https://github.com/tombo-works/f3rp70-linux-bsp"
+
+[[annotations]]
+path = [
+  "CHANGELOG.md",
+  "README.md",
+  "README.ja.md",
+  "REUSE.toml",
+  "SYNCED_FROM",
+  "VERSION",
+  "docs/**",
+  "drivers/f3rp70/f3rp70-bus/Makefile",
+  "drivers/f3rp70/f3rp70-m3cpu/Makefile",
+  "drivers/f3rp70/f3rp70-m3dev/Makefile",
+  "drivers/f3rp70/f3rp70-m3io/Makefile",
+  "drivers/f3rp70/f3rp70-m3ras/Makefile",
+  "drivers/f3rp70/f3rp70-m3sysctl/Makefile",
+  "drivers/f3rp70/f3rp70-m3wdt/Makefile",
+  "drivers/f3rp70/f3rp70-phy-dump/Makefile",
+  "drivers/f3rp70/f3rp70-sram/Makefile",
+  "drivers/f3rp70/f3rp70-syshw/Makefile",
+  "patches/6.12/*.patch",
+  "tools/f3rp70-phy-dump/completion/**",
+]
+precedence = "aggregate"
+SPDX-FileCopyrightText = "2026 Tombo Works"
+SPDX-License-Identifier = "GPL-2.0-only"
+
+[[annotations]]
+path = [
+  "drivers/f3rp70/f3rp70-rtc/Makefile",
+]
+precedence = "aggregate"
+SPDX-FileCopyrightText = "2026 Tombo Works"
+SPDX-License-Identifier = "GPL-2.0-or-later"
+
+[[annotations]]
+path = [
+  "dts/bindings/**/*.yaml",
+]
+precedence = "aggregate"
+SPDX-FileCopyrightText = "2026 Tombo Works"
+SPDX-License-Identifier = "GPL-2.0-only OR BSD-2-Clause"

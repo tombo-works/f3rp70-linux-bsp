@@ -1,54 +1,56 @@
-# F3RP70 Linux 6.12 ドライバアーキテクチャ
+# F3RP70 Linux 6.12 Driver Architecture
 
-本 BSP が提供する全 13 カーネルドライバは、常駐系 12 ドライバの **3 段単方向ドメイン階層（DAG）** と、独立した 1 本の診断ドライバで構成されます。同層間の横依存および逆方向依存は禁止されており、in-tree 組込（`=y`）とモジュール（`=m`）の両方で決定論的に初期化できます。
+English | [日本語](architecture.ja.md)
 
-## 3 段ドメイン階層とドライバ一覧
+The 13 kernel drivers provided by `f3rp70-linux-bsp` consist of **12 resident drivers organized in a 3-tier unidirectional domain hierarchy (DAG)** plus **1 optional standalone diagnostic driver**. Horizontal dependencies within the same tier and reverse dependencies are prohibited, allowing deterministic initialization for both built-in (`=y`) and in-tree module (`=m`) builds.
 
-### Level 1: 物理ハードウェア所有層（`m3` 非依存・4 ドライバ）
+## 3-Tier Domain Hierarchy and Driver Inventory
 
-| Kconfig シンボル | モジュール名 | 主な責務 |
+### Level 1: Physical Hardware Owners (`m3`-independent, 4 drivers)
+
+| Kconfig Symbol | Module Name | Primary Responsibility |
 | --- | --- | --- |
-| `CONFIG_F3RP70_SYSHW` | `f3rp70-syshw` | I2C1 LED・ロータリ/モードスイッチ・基板ハードウェア状態レジスタ所有 |
-| `CONFIG_F3RP70_SRAM` | `f3rp70-sram` | 8 MiB バッテリバックアップ SRAM 所有（ユーザ MTD 7.5 MiB・システム領域・256 KiB ログリング） |
-| `CONFIG_F3RP70_RTC` | `f3rp70-rtc` | PL ブリッジ経由 RTC（1970〜2069 年 UTC、64-bit `time64_t` 対応） |
-| `CONFIG_F3RP70_BUS` | `f3rp70-bus` | PL/M3 バックプレーンバス・IODMAC・IRQ ルーティング・マルチ CPU 共有メモリ・MFD 子デバイス登録 |
+| `CONFIG_F3RP70_SYSHW` | `f3rp70-syshw` | I2C1 front-panel LEDs, rotary/mode switches, board hardware status registers |
+| `CONFIG_F3RP70_SRAM` | `f3rp70-sram` | Exclusive owner of 8 MiB battery-backed SRAM (7.5 MiB user MTD, system area, 256 KiB log ring) |
+| `CONFIG_F3RP70_RTC` | `f3rp70-rtc` | PL-bridged battery-backed RTC (1970–2069 UTC, 64-bit `time64_t`) |
+| `CONFIG_F3RP70_BUS` | `f3rp70-bus` | PL/M3 backplane bus, IODMAC, IRQ routing, multi-CPU shared memory, MFD child device registration |
 
-### Level 2: コア M3 サブシステム層（6 ドライバ）
+### Level 2: Core M3 Subsystem (6 drivers)
 
-| Kconfig シンボル | モジュール名 | デバイス / proc | 依存先 |
+| Kconfig Symbol | Module Name | Device / proc | Dependencies |
 | --- | --- | --- | --- |
-| `CONFIG_F3RP70_M3SYSCTL` | `f3rp70-m3sysctl` | `/dev/m3sysctl`, `/proc/m3log` | `SYSHW`, `SRAM` |
+| `CONFIG_F3RP70_M3SYSCTL` | `f3rp70-m3sysctl` | `/dev/m3sysctl`, `/proc/m3log` | `SYSHW`, `SRAM`, `LEDS_CLASS` |
 | `CONFIG_F3RP70_M3IO` | `f3rp70-m3io` | `/dev/m3io` | `BUS`, `SRAM`, `SYSHW`, `SYSVIPC` |
 | `CONFIG_F3RP70_M3CPU` | `f3rp70-m3cpu` | `/dev/m3cpu` | `BUS`, `SYSHW`, `SYSVIPC` |
 | `CONFIG_F3RP70_M3RAS` | `f3rp70-m3ras` | `/dev/m3ras` | `BUS`, `SRAM`, `SYSVIPC` |
 | `CONFIG_F3RP70_M3DEV` | `f3rp70-m3dev` | `/dev/m3dev` | `BUS`, `SRAM` |
 | `CONFIG_F3RP70_M3WDT` | `f3rp70-m3wdt` | `/dev/m3wdt` | `BUS` |
 
-### Level 3: 上位通信サーバ層（2 ドライバ）
+### Level 3: Upper Communication Servers (2 drivers)
 
-| Kconfig シンボル | モジュール名 | デバイス / proc | 依存先 |
+| Kconfig Symbol | Module Name | Device / proc | Dependencies |
 | --- | --- | --- | --- |
-| `CONFIG_F3RP70_M3MCOM` | `f3rp70-m3mcom` | `/dev/m3mcom`, `/proc/m3mcom` | `BUS`, `M3CPU`, `M3DEV`, `M3IO` |
+| `CONFIG_F3RP70_M3MCOM` | `f3rp70-m3mcom` | `/dev/m3mcom`, `/proc/m3mcom` | `BUS`, `M3CPU`, `M3DEV`, `M3IO`, `RTC_CLASS` |
 | `CONFIG_F3RP70_M3FLNET` | `f3rp70-m3flnet` | `/dev/m3flnet`, `/proc/m3flnet` | `BUS`, `M3DEV` |
 
-### 独立診断ドライバ（既定 `n`・1 ドライバ）
+### Optional Diagnostic Driver (default `n`, 1 driver)
 
-| Kconfig シンボル | モジュール名 | デバイス | 依存先 |
+| Kconfig Symbol | Module Name | Device | Dependencies |
 | --- | --- | --- | --- |
 | `CONFIG_F3RP70_PHY_DUMP` | `f3rp70-phy-dump` | `/dev/f3rp70-phy-dump` | `MDIO_BUS` |
 
-## 組込（`=y`）時の初期化順序保証
+## Initialization Order Guarantee for Built-in (`=y`) Builds
 
-- **Level 1**: 全 4 ドライバが `module_platform_driver`（DT probe、相互独立）。
+- **Level 1**: All 4 drivers use `module_platform_driver` (Device Tree probe, mutually independent).
 - **Level 2**:
-  - `m3sysctl` / `m3io` / `m3cpu` / `m3ras` は `module_platform_driver` と `-EPROBE_DEFER`＋`device_link_add()` により Level 1 準備完了を待機。
-  - `m3wdt` は `f3rp70-bus` 親 probe 後に登録される MFD 子 `platform_device` により順序を保証。
-  - `m3dev` は `#ifdef MODULE` で `module_init`、組込（`=y`）時は `late_initcall` を使用。
-- **Level 3**: `m3mcom` / `m3flnet` は `#ifdef MODULE` で `module_init`、組込（`=y`）時は `late_initcall_sync` を使用。
+  - `m3sysctl`, `m3io`, `m3cpu`, and `m3ras` use `module_platform_driver` with `-EPROBE_DEFER` and `device_link_add()` to wait until required Level 1 providers are ready.
+  - `m3wdt` is instantiated as an MFD child `platform_device` registered by `f3rp70-bus` during parent probe.
+  - `m3dev` uses `module_init` when built as a module (`#ifdef MODULE`) and `late_initcall` when built into the kernel (`=y`).
+- **Level 3**: `m3mcom` and `m3flnet` use `module_init` when built as modules (`#ifdef MODULE`) and `late_initcall_sync` when built into the kernel (`=y`).
 
-## 必須カーネルパッチ（`patches/6.12/`）
+## Mandatory Kernel Patches (`patches/6.12/`)
 
 1. `0001-net-phy-micrel-use-8ms-flp-on-f3rp70.patch`:
-   - KSZ9031RNX の FLP バーストタイミングを F3RP70 実機向けの 8ms 設定とし、ウォームリブート後のリンクアップ通信断を防止します。
+   - Configures the KSZ9031RNX Fast Link Pulse (FLP) burst timing to 8 ms on F3RP70 hardware to prevent post-warm-reboot link-up packet loss.
 2. `0002-ipc-add-f3rp70-kernel-buffer-send.patch`:
-   - カーネル空間バッファから SysV メッセージキューへ非待機（`IPC_NOWAIT`）送信する専用ヘルパ `f3rp70_do_msgsnd()` を追加します（`m3io`/`m3cpu`/`m3ras` の割込み通知が使用）。
+   - Adds the dedicated non-blocking (`IPC_NOWAIT`) helper `f3rp70_do_msgsnd()` to deliver interrupt notifications from kernel buffers into user-specified SysV message queues (`m3io`, `m3cpu`, `m3ras`) without modifying existing upstream IPC functions.

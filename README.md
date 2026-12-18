@@ -1,78 +1,102 @@
 # f3rp70-linux-bsp
 
-横河電機製 F3RP70（Xilinx Zynq-7000 / Dual Cortex-A9 ARMv7-A）向けの **CIP Linux 6.12 公開 BSP**（Board Support Package）です。
+[![CI](https://github.com/tombo-works/f3rp70-linux-bsp/actions/workflows/ci.yaml/badge.svg)](https://github.com/tombo-works/f3rp70-linux-bsp/actions/workflows/ci.yaml)
+[![License: GPL-2.0-only](https://img.shields.io/badge/License-GPL--2.0--only-blue.svg)](LICENSE)
 
-Nerves 2（組込 `=y` 標準）および Debian 13 `trixie` `armhf`（in-tree モジュール `=m` 標準）など、複数の上位 OS へ共通のカーネルドライバ・Device Tree・必須パッチ・設定フラグメントを供給する配布専用リポジトリです。
+English | [日本語](README.ja.md)
 
-## ライセンスと権利境界
+Open-source **[CIP Linux](https://www.cip-project.org/) 6.12 LTS Board Support Package (BSP)** for the **Yokogawa e-RT3 F3RP70-2L** industrial PLC CPU module (Xilinx Zynq-7000 Dual 32-bit ARM Cortex-A9 @ 866 MHz, VFPv3-D32 / NEON).
 
-- 本 BSP は **GPLv2 の Linux カーネルドライバ・DTS・DT bindings・パッチおよび付属の補助スクリプトのみ** を含みます。
-- **横河電機のプロプライエタリライブラリ（`libm3.so` 等）やバイナリは一切含みません。** ユーザー空間互換は既存の公開 ABI（`/dev/m3*` ioctl）に基づきます。
-- ライセンス詳細:
-  - 既定ライセンス: `GPL-2.0-only`（[LICENSE](LICENSE)、[LICENSES/GPL-2.0-only.txt](LICENSES/GPL-2.0-only.txt)）
-  - `drivers/f3rp70/f3rp70-rtc/`: `GPL-2.0-or-later`（[LICENSES/GPL-2.0-or-later.txt](LICENSES/GPL-2.0-or-later.txt)）
-  - `dts/bindings/**/*.yaml`: `GPL-2.0-only OR BSD-2-Clause`（[LICENSES/BSD-2-Clause.txt](LICENSES/BSD-2-Clause.txt)）
+This distribution repository supplies shared kernel drivers, Device Tree sources, mandatory Linux 6.12 patches, and kernel configuration fragments to upper OS projects:
 
-## 対応ベースカーネル
+- **[`nerves_system_f3rp70`](https://github.com/tombo-works/nerves_system_f3rp70)**: Nerves 2 / Elixir system (monolithic `=y` built-in drivers, A/B OTA, Y2038 ready).
+- **[`f3rp70-debian`](https://github.com/tombo-works/f3rp70-debian)**: Debian 13 (`trixie`, `armhf` / `t64`) evaluation and reference SD image builder (in-tree `=m` loadable modules, OverlayFS read-only protection).
 
-- **基準 CIP カーネル**: `linux-cip` `v6.12.111-cip32`（commit `f721d8d6df5972522a35438cf356d6a41836aff1`）
-- **PREEMPT_RT（任意）**:
-  - RT ON 時は [patches/6.12/rt-6.12.111-rt21.sha256](patches/6.12/rt-6.12.111-rt21.sha256) に記載の公式 RT パッチを取得・SHA-256 検証して適用し、`configs/f3rp70-rt.fragment` を重ねます（RT パッチ本体は同梱しません）。
-  - RT OFF 時は外部 RT パッチを適用せず、`configs/f3rp70-base.fragment` のみを使用します。
+## Supported Base Kernel
 
-## ディレクトリ構成
+- **Base CIP kernel**: `linux-cip` `v6.12.111-cip32` (commit `f721d8d6df5972522a35438cf356d6a41836aff1`)
+- **Optional `PREEMPT_RT`**:
+  - For RT builds, download and verify the official RT patch listed in [patches/6.12/rt-6.12.111-rt21.sha256](patches/6.12/rt-6.12.111-rt21.sha256) (`patch-6.12.111-rt21.patch.xz`) and merge `configs/f3rp70-rt.fragment` (the upstream RT patch body is not bundled).
+  - For non-RT builds, skip the external RT patch and merge only `configs/f3rp70-base.fragment`.
 
-| パス | 内容 |
+## Repository Layout
+
+| Path | Description |
 | --- | --- |
-| `configs/f3rp70-base.fragment` | F3RP70 基板必須カーネル設定（OS/RT 非依存） |
-| `configs/f3rp70-rt.fragment` | PREEMPT_RT 有効化差分（RT ON 時のみ重ねる） |
-| `dts/xilinx/zynq-f3rp70.dts` | F3RP70 ボード Device Tree |
-| `dts/bindings/` | YAML Device Tree bindings（5 ファイル） |
-| `patches/6.12/` | 必須カーネルパッチ 2 本（KSZ9031 8ms FLP、F3RP70 SysV IPC 送信ヘルパ）＋任意 RT パッチ SHA-256 定義 |
-| `drivers/f3rp70/` | 全 13 カーネルドライバ（常駐 12＋任意診断 1）および in-tree `Kconfig` / `Makefile`（`=y` / `=m` 両対応） |
-| `tools/f3rp70-phy-dump/` | 独立診断 CLI `f3rp70-phy-dump`（`Makefile`・C ソース・bash/zsh 補完） |
-| `userspace/udev/99-f3rp70.rules` | `/dev/m3*`・`/dev/rtc` 向け udev ルール例 |
-| `userspace/modules-load.d/f3rp70.conf` | モジュール（`=m`）運用時の 3 段ロード順設定例 |
-| `userspace/modprobe.d/f3rp70.conf` | モジュール（`=m`）運用時の `f3rp70-rtc` 書込み許可設定例 |
-| `boot/uEnv.txt.example` | 工場出荷 QSPI U-Boot 向け `uEnv.txt`・推奨 `bootargs` 参考例（本番 `uEnv.txt` は上位 OS 側で管理） |
-| `scripts/apply-to-kernel.sh` | Linux 6.12 カーネルツリーへのべき等適用スクリプト |
-| `docs/` | [アーキテクチャ](docs/architecture.md) / [libm3 互換契約](docs/libm3-compatibility.md) / [Y2038 ガイド](docs/y2038.md) |
-| `VERSION` / `SYNCED_FROM` | セマンティックバージョンおよびエクスポート元マニフェスト（SHA-256） |
+| `configs/f3rp70-base.fragment` | Mandatory F3RP70 board kernel configuration fragment (OS/RT independent) |
+| `configs/f3rp70-rt.fragment` | Optional `PREEMPT_RT` delta fragment |
+| `dts/xilinx/zynq-f3rp70.dts` | F3RP70-2L board Device Tree (including `mmc0`/`mmc1` aliases) |
+| `dts/bindings/` | 5 YAML Device Tree bindings (`GPL-2.0-only OR BSD-2-Clause`) |
+| `patches/6.12/` | 2 mandatory kernel patches (KSZ9031 8 ms FLP, F3RP70 SysV IPC send helper) + optional RT patch SHA-256 |
+| `drivers/f3rp70/` | All 13 kernel drivers (12 resident + 1 optional diagnostic) with in-tree `Kconfig` / `Makefile` (`=y` and `=m`) |
+| `tools/f3rp70-phy-dump/` | Standalone diagnostic CLI `f3rp70-phy-dump` (C source, `Makefile`, bash/zsh completions) |
+| `userspace/udev/99-f3rp70.rules` | udev rules example for `/dev/m3*` (`0666`) and `/dev/rtc` |
+| `userspace/modules-load.d/f3rp70.conf` | 3-tier module load order example for modular (`=m`) deployments |
+| `userspace/modprobe.d/f3rp70.conf` | Module options example (`options f3rp70-rtc allow_set_time=1`) |
+| `boot/uEnv.txt.example` | Reference `uEnv.txt` and recommended `bootargs` for factory QSPI U-Boot |
+| `scripts/apply-to-kernel.sh` | Idempotent integration script for a Linux 6.12 source tree |
+| `docs/` | [Architecture](docs/architecture.md) / [libm3 Compatibility](docs/libm3-compatibility.md) / [Y2038 Guide](docs/y2038.md) / [Developer Guide](docs/for-developers.md) |
+| `VERSION` / `SYNCED_FROM` | Semantic version and deterministic export SHA-256 manifest |
 
-## Linux 6.12 カーネルツリーへの適用手順
+## Quick Start
 
 ```bash
-# 1. （任意・RT ON 時のみ）公式 RT パッチを適用
+# 1. (Optional, RT ON only) Verify and apply the upstream PREEMPT_RT patch
 #    sha256sum -c patches/6.12/rt-6.12.111-rt21.sha256
 #    xzcat patch-6.12.111-rt21.patch.xz | patch -d <KERNEL_SRC_DIR> -p1
 
-# 2. F3RP70 BSP（必須 2 パッチ・DTS・drivers/f3rp70）をべき等適用
+# 2. Idempotently apply mandatory patches, board DTS, and in-tree drivers/f3rp70
 ./scripts/apply-to-kernel.sh <KERNEL_SRC_DIR>
 
-# 3. ベース設定へ F3RP70 フラグメントをマージ
-#    RT OFF 例:
+# 3. Merge F3RP70 fragments onto a Zynq-only base .config
 cd <KERNEL_SRC_DIR>
 ARCH=arm scripts/kconfig/merge_config.sh -m .config \
     /path/to/f3rp70-linux-bsp/configs/f3rp70-base.fragment
-#    RT ON の場合はさらに f3rp70-rt.fragment を追加
+# Add configs/f3rp70-rt.fragment as well for PREEMPT_RT builds
 ```
 
-### 上位 OS 別の `CONFIG_F3RP70_*` 選択方針
+### Selecting `CONFIG_F3RP70_*` for Upper OS Builds
 
-- **Nerves 2（組込 `=y` 標準）**:
-  - 常駐 12 ドライバを `CONFIG_F3RP70_*=y` に設定して `zImage` へ組み込みます。
-  - `=y` 時は Level 1（`device_initcall`）→ Level 2（`device_initcall`＋`EPROBE_DEFER` / `m3dev`: `late_initcall`）→ Level 3（`late_initcall_sync`）の 3 段順で自動初期化されます。
-  - RTC への時刻書込みを許可するため、カーネル `bootargs` へ `f3rp70_rtc.allow_set_time=1` を付与してください。
-- **Debian 13 `trixie` `armhf`（in-tree `=m` 標準）**:
-  - 常駐 12 ドライバを `CONFIG_F3RP70_*=m` に設定します。in-tree ビルドのため `.ko` は `intree: Y` / taint 0 となります。
-  - `userspace/udev/99-f3rp70.rules`、`userspace/modules-load.d/f3rp70.conf`、および `userspace/modprobe.d/f3rp70.conf` を配置してください。
-- **推奨 `bootargs` と U-Boot 注意点（詳細例: [boot/uEnv.txt.example](boot/uEnv.txt.example)）**:
-  - ベース設定は Zynq 単体 defconfig を使用してください（`multi_v7_defconfig` は他社 SoC が `CONFIG_PM=y` を強制選択します）。
-  - 推奨 `bootargs`: `console=ttyPS0,115200 vmalloc=512M`（256 MiB 並列 NOR Flash 必須）、`=y` 時は＋`f3rp70_rtc.allow_set_time=1`（`CONFIG_LOG_BUF_SHIFT=17`［128 KiB］により `printk` 起動ログのドロップを防止）。
-  - 実証済み RAM 配置: `zImage` `0x04000000` / `zynq-f3rp70.dtb` `0x08000000` / initramfs `0x09000000`。
-- **独立診断ドライバ（`CONFIG_F3RP70_PHY_DUMP`）**:
-  - 既定は `n` です。Ethernet PHY 診断が必要な場合のみ `=m` または `=y` を有効化し、`tools/f3rp70-phy-dump/` で CLI をクロスビルドします。
+- **Built-in (`=y`, e.g. `nerves_system_f3rp70`)**:
+  - Enable all 12 resident drivers as `=y`. Initialization order is guaranteed across 3 tiers: Level 1 (`device_initcall`) → Level 2 (`device_initcall` + `EPROBE_DEFER` / `m3dev`: `late_initcall`) → Level 3 (`late_initcall_sync`).
+  - Pass `f3rp70_rtc.allow_set_time=1` in kernel `bootargs` to allow writing to `/dev/rtc0`.
+- **In-tree loadable modules (`=m`, e.g. `f3rp70-debian`)**:
+  - Enable all 12 resident drivers as `=m`. Because they are wired under `drivers/f3rp70/`, every `.ko` reports `intree: Y` with zero kernel taint (`/proc/sys/kernel/tainted = 0`).
+  - Install `userspace/udev/99-f3rp70.rules`, `userspace/modules-load.d/f3rp70.conf`, and `userspace/modprobe.d/f3rp70.conf`.
+- **Optional diagnostic driver (`CONFIG_F3RP70_PHY_DUMP`)**:
+  - Disabled (`n`) by default. Enable as `=m` or `=y` when Ethernet PHY diagnostics are needed, and cross-compile the CLI with `make -C tools/f3rp70-phy-dump CC=arm-linux-gnueabihf-gcc`.
 
-```bash
-make -C tools/f3rp70-phy-dump CC=arm-linux-gnueabihf-gcc
-```
+For standalone cross-build verification, porting checklists (`multi_v7_defconfig` caveats, `vmalloc=512M`, `CONFIG_PM=n`), and contribution guidelines, see [docs/for-developers.md](docs/for-developers.md).
+
+## Documentation
+
+- [docs/architecture.md](docs/architecture.md) — 3-tier unidirectional driver hierarchy, Kconfig dependencies, and mandatory patches
+- [docs/libm3-compatibility.md](docs/libm3-compatibility.md) — `/dev/m3*` device nodes, ABI contract, and `libm3.so` boundary
+- [docs/y2038.md](docs/y2038.md) — 64-bit `time_t` (`time64`) and battery-backed RTC (1970–2069 UTC) guide
+- [docs/for-developers.md](docs/for-developers.md) — Standalone 4-quadrant cross-builds, OS porting checklist, and maintenance flow
+
+## Limitations
+
+- **Verified hardware**: Verified on **F3RP70-2L** (`zynq-f3rp70.dtb`). Other variants such as `F3RP70-1R` are unverified.
+- **Zynq-only base defconfig required**: Do not merge onto `multi_v7_defconfig`, as unrelated SoCs force `CONFIG_PM=y` (`CONFIG_PM`, `CONFIG_CPU_IDLE`, and `CONFIG_CPUFREQ_DT` must remain disabled).
+- **Non-RT verification scope**: Non-RT (`RT OFF`) configurations are verified via standalone cross-compilation (`=y` and `=m`, `W=1 -Werror` clean); hardware boot verification has been performed with `PREEMPT_RT` enabled.
+- **Factory QSPI U-Boot & SD cards**: Factory QSPI U-Boot is never modified. Full-size SD cards are recommended for reliable long-term operation.
+- **Internal buses only**: F3RP70-2L exposes no external user GPIO, I2C, or SPI pin headers (use FA-M3 I/O modules via `/dev/m3io`; avoid unintended writes to `/dev/i2c-1`; `SPI0` / `spi1.0` is unbound by default).
+
+## Proprietary Binaries
+
+This BSP contains **only open-source kernel drivers, Device Tree files, patches, and helper scripts**. It does **not** include or redistribute any proprietary Yokogawa userspace libraries, headers, daemons, or utilities (such as `libm3.so`, `libert3dgc.so`, or `ert3dgsd`). Userspace compatibility relies on the public `/dev/m3*` ioctl ABI; see [docs/libm3-compatibility.md](docs/libm3-compatibility.md).
+
+## License
+
+- Default repository license: `GPL-2.0-only` ([LICENSE](LICENSE), [LICENSES/GPL-2.0-only.txt](LICENSES/GPL-2.0-only.txt))
+- `drivers/f3rp70/f3rp70-rtc/`: `GPL-2.0-or-later` ([LICENSES/GPL-2.0-or-later.txt](LICENSES/GPL-2.0-or-later.txt))
+- `dts/bindings/**/*.yaml`: `GPL-2.0-only OR BSD-2-Clause` ([LICENSES/BSD-2-Clause.txt](LICENSES/BSD-2-Clause.txt))
+
+See [REUSE.toml](REUSE.toml) and per-file SPDX headers for complete attribution.
+
+## Disclaimer & Trademarks
+
+- This is an independent, unofficial open-source project maintained by Tombo Works and is **not** affiliated with, endorsed by, sponsored by, or supported by Yokogawa Electric Corporation. Please do not contact Yokogawa Electric Corporation for support regarding this project.
+- This software and documentation are provided "AS IS", without warranty of any kind, express or implied. Users are solely responsible for validating suitability and safety before deploying on physical equipment.
+- "Yokogawa", "FA-M3", and "e-RT3" are trademarks or registered trademarks of Yokogawa Electric Corporation. "Linux" is the registered trademark of Linus Torvalds. "Debian" is the registered trademark of Software in the Public Interest, Inc. Other company and product names mentioned are trademarks or registered trademarks of their respective owners.
