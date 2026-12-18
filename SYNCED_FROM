@@ -1,13 +1,13 @@
 # F3RP70 Linux 6.12 BSP export manifest (deterministic)
 bsp_version: 0.1.0
-source_commit: 4c2704c4f77830ac614d2fd48c9f7a1decc382e8
+source_commit: 99dd83915893bc334342be8ddc7c0ae5d7daf6a2
 base_kernel_version: v6.12.111-cip32
 base_kernel_commit: f721d8d6df5972522a35438cf356d6a41836aff1
 file_count: 172
 
 # SHA-256 manifest (sorted by relative path, excluding SYNCED_FROM)
 1fb31998f1f640060818530eb023ef6f4b5cd160658ae82b649120d6554b41c9  .github/workflows/ci.yaml
-a915d1fcbdca78e36abd057683832a7109e8fe93ed8da3cde627024554256c5e  CHANGELOG.md
+8ebcc29196d418fe882bd55643e08e06dc3f75b0e4bc4a1384f40de683236878  CHANGELOG.md
 e6d6a009505e345fe949e1310334fcb0747f28dae2856759de102ab66b722cb4  LICENSE
 344feeecfa96f2c54717731371205ee8f5a193468d707994a1edb58c51c08705  LICENSES/BSD-2-Clause.txt
 e6d6a009505e345fe949e1310334fcb0747f28dae2856759de102ab66b722cb4  LICENSES/GPL-2.0-only.txt
