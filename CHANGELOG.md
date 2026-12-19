@@ -4,7 +4,7 @@ All notable changes to `f3rp70-linux-bsp` are documented in this file.
 
 This project adheres to [Semantic Versioning](https://semver.org/).
 
-## v0.1.0
+## v0.1.0-rc.1
 
 - Initial public release of the CIP Linux 6.12 (`v6.12.111-cip32`) Board Support Package for the Yokogawa e-RT3 F3RP70-2L (Xilinx Zynq-7000 Dual Cortex-A9).
 - 12 resident F3RP70 / FA-M3 drivers organized in a 3-tier unidirectional domain hierarchy (`f3rp70-{syshw,sram,rtc,bus}`, `f3rp70-{m3sysctl,m3io,m3cpu,m3ras,m3dev,m3wdt}`, `f3rp70-{m3mcom,m3flnet}`) plus optional `f3rp70-phy-dump` diagnostic driver and standalone CLI (`tools/f3rp70-phy-dump`).

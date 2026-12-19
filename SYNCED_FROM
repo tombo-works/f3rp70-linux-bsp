@@ -1,13 +1,14 @@
 # F3RP70 Linux 6.12 BSP export manifest (deterministic)
-bsp_version: 0.1.0
-source_commit: 99dd83915893bc334342be8ddc7c0ae5d7daf6a2
+bsp_version: 0.1.0-rc.1
+source_commit: 2e1fb8523fd7684d5d017edbbed29576c2da806e
 base_kernel_version: v6.12.111-cip32
 base_kernel_commit: f721d8d6df5972522a35438cf356d6a41836aff1
-file_count: 172
+file_count: 173
 
 # SHA-256 manifest (sorted by relative path, excluding SYNCED_FROM)
-1fb31998f1f640060818530eb023ef6f4b5cd160658ae82b649120d6554b41c9  .github/workflows/ci.yaml
-8ebcc29196d418fe882bd55643e08e06dc3f75b0e4bc4a1384f40de683236878  CHANGELOG.md
+fd4a1620247585e2aa42bd715b87f2835c4e4e928f10d54a150563c70353ba4a  .github/dependabot.yml
+1750cbc9d5e9987e480fd1ef744bc22c8e7efee822ffcda69f3cc9b38ef14599  .github/workflows/ci.yaml
+90ce793d0ad8dd529a196af75d1f8a1d7c9edb3f527c91a9972b57b636e78684  CHANGELOG.md
 e6d6a009505e345fe949e1310334fcb0747f28dae2856759de102ab66b722cb4  LICENSE
 344feeecfa96f2c54717731371205ee8f5a193468d707994a1edb58c51c08705  LICENSES/BSD-2-Clause.txt
 e6d6a009505e345fe949e1310334fcb0747f28dae2856759de102ab66b722cb4  LICENSES/GPL-2.0-only.txt
@@ -15,7 +16,7 @@ e6d6a009505e345fe949e1310334fcb0747f28dae2856759de102ab66b722cb4  LICENSES/GPL-2
 9d5fe69a46c986aabe9eb2539308ec1dbf7a4b173a603ab1a4f988c15b59f6e1  README.ja.md
 6e5794b613bdcb2a8b40a372c26ba70092608a50af5083c28a12992d054409d1  README.md
 b0400b60372e9732917d69d3c2bf2cdfac3c655b0b4d82dbd2e82589696c1ef1  REUSE.toml
-e9dd8507f4bf0c6f42458e41aea833ad0bd3f6127272335eee9bf4d58541ed67  VERSION
+5c9c112fc83af1a2f8c196a676c8f81d1a28aab1ffe9bacd0e8265a150e2e20e  VERSION
 87b5535abb418eb54d3288a06f0cec2dfd6f80fbcb62881d035dcb8c769fab21  boot/uEnv.txt.example
 d67cb96ddbc87741e84c81f9c0c09a97ed4313b7802be115762c3ad4ac53402d  configs/f3rp70-base.fragment
 915c598ad524a6dcdf905cb593eb9d792ece9a679ff28455bf7581cdb13eaa7a  configs/f3rp70-rt.fragment
