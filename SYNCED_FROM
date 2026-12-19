@@ -1,13 +1,13 @@
 # F3RP70 Linux 6.12 BSP export manifest (deterministic)
 bsp_version: 0.1.0-rc.1
-source_commit: 2e1fb8523fd7684d5d017edbbed29576c2da806e
+source_commit: 4e0f4f7dae404740b812cd17a0219ef22b47ede6
 base_kernel_version: v6.12.111-cip32
 base_kernel_commit: f721d8d6df5972522a35438cf356d6a41836aff1
 file_count: 173
 
 # SHA-256 manifest (sorted by relative path, excluding SYNCED_FROM)
 fd4a1620247585e2aa42bd715b87f2835c4e4e928f10d54a150563c70353ba4a  .github/dependabot.yml
-1750cbc9d5e9987e480fd1ef744bc22c8e7efee822ffcda69f3cc9b38ef14599  .github/workflows/ci.yaml
+bbf66d4cc17f54ae10375c46fe5a58ab59d88291941a33c92659ae269724f492  .github/workflows/ci.yaml
 90ce793d0ad8dd529a196af75d1f8a1d7c9edb3f527c91a9972b57b636e78684  CHANGELOG.md
 e6d6a009505e345fe949e1310334fcb0747f28dae2856759de102ab66b722cb4  LICENSE
 344feeecfa96f2c54717731371205ee8f5a193468d707994a1edb58c51c08705  LICENSES/BSD-2-Clause.txt
