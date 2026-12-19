@@ -1,4 +1,4 @@
-From: Copilot <223556219+Copilot@users.noreply.github.com>
+From: Ryota Kinukawa <kinukawa@tombo-works.com>
 Subject: [PATCH] ipc: add dedicated F3RP70 kernel-buffer SysV send helpers
 
 Keep the existing IPC functions and callers unchanged. Add a sleepable
@@ -7,11 +7,10 @@ Preserve ordinary current credentials, IPC namespace, permission and
 LSM checks; return negative errno and do not retry.
 
 Maintain these dedicated additions when upstream IPC internals change.
-The patch body is the reviewed and measured q452 implementation.
 
 SPDX-License-Identifier: GPL-2.0-only
 Upstream: Not submitted (F3RP70-specific kernel producer interface)
-Signed-off-by: Copilot <223556219+Copilot@users.noreply.github.com>
+Signed-off-by: Ryota Kinukawa <kinukawa@tombo-works.com>
 ---
 diff --git a/ipc/msg.c b/ipc/msg.c
 --- a/ipc/msg.c

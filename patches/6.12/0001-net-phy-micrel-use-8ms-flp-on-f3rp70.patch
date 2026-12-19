@@ -1,4 +1,4 @@
-From: Copilot <223556219+Copilot@users.noreply.github.com>
+From: Ryota Kinukawa <kinukawa@tombo-works.com>
 Subject: [PATCH] net: phy: micrel: use 8ms FLP timing on F3RP70
 
 On the tested F3RP70 setup, warm reboot can leave a KSZ9031 link up
@@ -15,7 +15,7 @@ devices in this board-specific kernel; it is not gated on PHY revision.
 
 SPDX-License-Identifier: GPL-2.0-only
 Upstream: Not submitted (F3RP70-specific link-partner policy)
-Signed-off-by: Copilot <223556219+Copilot@users.noreply.github.com>
+Signed-off-by: Ryota Kinukawa <kinukawa@tombo-works.com>
 ---
  drivers/net/phy/micrel.c | 6 +++---
  1 file changed, 3 insertions(+), 3 deletions(-)
