@@ -1,5 +1,8 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
-/* Copyright (C) 2026 Tombo Works */
+/*
+ * Copyright (C) 2014-2015 Yokogawa Electric Corporation
+ * Copyright (C) 2026 Tombo Works
+ */
 
 #ifndef F3RP70_M3IO_IRQ_MSG_H
 #define F3RP70_M3IO_IRQ_MSG_H

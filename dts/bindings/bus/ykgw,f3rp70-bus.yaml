@@ -7,7 +7,7 @@ $schema: http://devicetree.org/meta-schemas/core.yaml#
 title: Yokogawa F3RP70 Shared Bus Owner
 
 maintainers:
-  - ryota.kinukawa@tombo-works.com
+  - kinukawa@tombo-works.com
 
 description: |
   The shared bus owner manages the nine F3RP70 shared bus and PL MMIO regions

@@ -173,17 +173,27 @@ f3rp70_m3dev_chrdev_find_op(unsigned int cmd)
 	return NULL;
 }
 
+/*
+ * Cap temporary bounce-buffer allocations at 64 KiB so unprivileged ioctls
+ * against large internal relay/register tables cannot trigger OOM (CWE-770).
+ * All default configurations (32 KiB REL_B, 64 KiB REG) and all COM/Link
+ * tables fit in a single chunk, preserving full single-lock atomicity.
+ */
+#define F3RP70_M3DEV_CHRDEV_CHUNK_BYTES	65536U
+
 static long f3rp70_m3dev_chrdev_data_ioctl(struct f3rp70_m3dev *dev,
 					   const struct f3rp70_m3dev_chrdev_op *op,
 					   unsigned long arg)
 {
 	struct m3dev_data req;
-	size_t elem_size;
+	size_t elem_size, no_stride;
 	size_t max_num = 0;
-	size_t bytes;
+	size_t total_bytes, alloc_bytes, max_chunk_num;
+	size_t remaining, user_off = 0;
+	s32 cur_no;
 	bool is_write;
 	void *kbuf;
-	int ret;
+	int ret = 0;
 
 	if (copy_from_user(&req, (void __user *)arg, sizeof(req)))
 		return -EFAULT;
@@ -201,37 +211,76 @@ static long f3rp70_m3dev_chrdev_data_ioctl(struct f3rp70_m3dev *dev,
 	elem_size = (op->kind == F3RP70_M3DEV_CHRDEV_READ_U8 ||
 		     op->kind == F3RP70_M3DEV_CHRDEV_WRITE_U8) ?
 		    sizeof(u8) : sizeof(u16);
-	bytes = (size_t)req.num * elem_size;
+	no_stride = (op->limit == F3RP70_M3DEV_LIMIT_INTNL_REL) ?
+		    F3RP70_M3DEV_WORD_BITS : 1U;
+	total_bytes = (size_t)req.num * elem_size;
 
-	kbuf = kvmalloc(bytes, GFP_KERNEL);
+	/*
+	 * Validate full range before looping multi-chunk internal transfers
+	 * so an out-of-range tail never causes partial writes on earlier chunks.
+	 */
+	if (total_bytes > F3RP70_M3DEV_CHRDEV_CHUNK_BYTES) {
+		u64 max_span = (u64)max_num * no_stride;
+		u64 req_span = (u64)(u32)req.num * no_stride;
+
+		if (req.no <= 0 ||
+		    (u64)(u32)(req.no - 1) > max_span - req_span)
+			return -F3RP70_M3DEV_ERR_INVALID_NUMBER;
+		if (is_write && !access_ok((const void __user *)req.buf,
+					   total_bytes))
+			return -EFAULT;
+	}
+
+	alloc_bytes = total_bytes < F3RP70_M3DEV_CHRDEV_CHUNK_BYTES ?
+		      total_bytes : F3RP70_M3DEV_CHRDEV_CHUNK_BYTES;
+	max_chunk_num = F3RP70_M3DEV_CHRDEV_CHUNK_BYTES / elem_size;
+	kbuf = kvmalloc(alloc_bytes, GFP_KERNEL);
 	if (!kbuf)
 		return -ENOMEM;
 
-	if (is_write && copy_from_user(kbuf, (const void __user *)req.buf, bytes)) {
-		ret = -EFAULT;
-		goto out_free;
+	cur_no = req.no;
+	remaining = (size_t)req.num;
+	while (remaining) {
+		size_t step_num = remaining < max_chunk_num ?
+				  remaining : max_chunk_num;
+		size_t step_bytes = step_num * elem_size;
+		u8 __user *ubuf = user_off ?
+				  (u8 __user *)req.buf + user_off :
+				  (u8 __user *)req.buf;
+
+		if (is_write && copy_from_user(kbuf, ubuf, step_bytes)) {
+			ret = -EFAULT;
+			break;
+		}
+
+		switch (op->kind) {
+		case F3RP70_M3DEV_CHRDEV_READ_U16:
+			ret = op->read_u16(dev, cur_no, (s32)step_num, kbuf);
+			break;
+		case F3RP70_M3DEV_CHRDEV_WRITE_U16:
+			ret = op->write_u16(dev, cur_no, (s32)step_num, kbuf);
+			break;
+		case F3RP70_M3DEV_CHRDEV_READ_U8:
+			ret = op->read_u8(dev, cur_no, (s32)step_num, kbuf);
+			break;
+		case F3RP70_M3DEV_CHRDEV_WRITE_U8:
+			ret = op->write_u8(dev, cur_no, (s32)step_num, kbuf);
+			break;
+		}
+		if (ret)
+			break;
+
+		if (!is_write && copy_to_user(ubuf, kbuf, step_bytes)) {
+			ret = -EFAULT;
+			break;
+		}
+
+		remaining -= step_num;
+		user_off += step_bytes;
+		if (remaining)
+			cur_no += (s32)(step_num * no_stride);
 	}
 
-	switch (op->kind) {
-	case F3RP70_M3DEV_CHRDEV_READ_U16:
-		ret = op->read_u16(dev, req.no, req.num, kbuf);
-		break;
-	case F3RP70_M3DEV_CHRDEV_WRITE_U16:
-		ret = op->write_u16(dev, req.no, req.num, kbuf);
-		break;
-	case F3RP70_M3DEV_CHRDEV_READ_U8:
-		ret = op->read_u8(dev, req.no, req.num, kbuf);
-		break;
-	case F3RP70_M3DEV_CHRDEV_WRITE_U8:
-		ret = op->write_u8(dev, req.no, req.num, kbuf);
-		break;
-	}
-
-	if (!ret && !is_write &&
-	    copy_to_user((void __user *)req.buf, kbuf, bytes))
-		ret = -EFAULT;
-
-out_free:
 	kvfree(kbuf);
 	return ret;
 }

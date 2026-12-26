@@ -4,6 +4,18 @@ All notable changes to `f3rp70-linux-bsp` are documented in this file.
 
 This project adheres to [Semantic Versioning](https://semver.org/).
 
+## v0.1.0-rc.3
+
+- Add optical expansion subunit (`F3LR01-0N`) support across `f3rp70-bus`, `f3rp70-m3io`, `f3rp70-m3cpu`, and `f3rp70-m3mcom`, including boot-time scan, runtime hot-add and power-cycle re-initialization, MAF address window reuse, and stray LR interrupt storm suppression.
+- Harden kernel drivers for `PREEMPT_RT` and error paths across `f3rp70-{bus,m3io,m3cpu,m3dev,m3mcom,m3flnet}`:
+  - `f3rp70-bus`: remove unused read-only register export `f3rp70_bus_ras_write_alarm_status` (62 exports), change `f3rp70_bus_io_probe_stray_lr()` to return a unit bitmask, guard empty-slot I/O bounds, arbitrate BIC IODMAC channel 3 transactions, and move `iot_gen`/`iot_notifier` into `struct f3rp70_bus`.
+  - `f3rp70-m3cpu`: make `wait_event_killable_timeout()` condition lock-free (`atomic_t` command sequence), switch slot mutex to `mutex_lock_killable()`, validate NULL buffers early, and normalize remote bus errors to `-166`.
+  - `f3rp70-m3io`: keep storm-masked IRQs disabled on `M3IO_NOTIFY_DISABLE`, re-validate dynamic `MOD` entries under lock, normalize DMA `-EBUSY` to `-263`, and separate `has_extr`/`monitor_extr` handling.
+  - `f3rp70-m3dev`: chunk large `INTNL_REL_B` user transfers in 64 KiB steps with upfront bounds and `access_ok()` checks.
+  - `f3rp70-m3mcom` / `f3rp70-m3flnet`: invalidate and rebuild tables across bus rebinds, suppress empty `SPWRREQ` pulses, and preserve primary `-DMA_ERROR` status.
+- Fix `f3rp70-phy-dump` CLI undefined behavior (`vsnprintf(NULL + 0)`), add in-tree module path detection and `.`/`..` argument rejection, and check `of_device_is_available()` in the driver.
+- Tighten `CONFIG_F3RP70_SYSHW` / `CONFIG_F3RP70_M3SYSCTL` Kconfig dependencies, harden `.github/workflows/ci.yaml` (`concurrency`, `timeout-minutes: 15`, `workflow_dispatch`), and update bilingual documentation (`docs/for-developers`, `docs/architecture`, `docs/libm3-compatibility`).
+
 ## v0.1.0-rc.2
 
 - Initial public release of the CIP Linux 6.12 (`v6.12.111-cip32`) Board Support Package for the Yokogawa e-RT3 F3RP70-2L (Xilinx Zynq-7000 Dual Cortex-A9).

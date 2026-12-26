@@ -48,6 +48,8 @@ int __f3rp70_phy_dump_sysfs_resolve_phy(const struct f3rp70_phy_dump_env *env,
 					struct f3rp70_phy_dump_ifinfo *info,
 					char *errbuf, size_t errbuf_size);
 bool __f3rp70_phy_dump_sysfs_module_loaded(const struct f3rp70_phy_dump_env *env);
+bool __f3rp70_phy_dump_sysfs_module_file_exists(const struct f3rp70_phy_dump_env *env,
+						const char *kernel_release);
 
 int __f3rp70_phy_dump_io_ensure_device(const struct f3rp70_phy_dump_env *env,
 				       const char *kernel_release,

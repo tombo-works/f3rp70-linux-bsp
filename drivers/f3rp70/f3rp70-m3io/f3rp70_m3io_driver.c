@@ -74,6 +74,27 @@ static int f3rp70_m3io_driver_acquire_syshw(struct device *dev,
 	return 0;
 }
 
+static void f3rp70_m3io_driver_detect_extr(struct f3rp70_m3io *io)
+{
+	struct f3rp70_bus_system sys;
+	struct f3rp70_bus_module_info mod;
+	unsigned int slot;
+
+	io->has_extr = false;
+	io->monitor_extr = false;
+	for (slot = 1U; slot <= F3RP70_BUS_SLOTS; slot++) {
+		if (f3rp70_bus_read_modules(io->bus, 0U, slot, 1U, &mod))
+			return;
+		if (mod.type == F3RP70_BUS_MOD_TYPE_EXTR) {
+			io->has_extr = true;
+			break;
+		}
+	}
+	if (io->has_extr && !f3rp70_bus_get_system(io->bus, &sys) &&
+	    sys.self_slot == F3RP70_BUS_PRIMARY_CPUNO)
+		io->monitor_extr = true;
+}
+
 static int f3rp70_m3io_driver_probe(struct platform_device *pdev)
 {
 	struct device *dev = &pdev->dev;
@@ -91,6 +112,8 @@ static int f3rp70_m3io_driver_probe(struct platform_device *pdev)
 	io->dev = get_device(dev);
 	kref_init(&io->ref);
 	mutex_init(&io->lock);
+	INIT_WORK(&io->subunit_work, __f3rp70_m3io_irq_subunit_work);
+	atomic_set(&io->pending_subunit_mask, 0);
 	io->irq = -1;
 	for (i = 0; i < F3RP70_BUS_MOD_COUNT; i++)
 		io->slots[i].qid = -1;
@@ -98,6 +121,8 @@ static int f3rp70_m3io_driver_probe(struct platform_device *pdev)
 	ret = f3rp70_bus_get(dev->parent, &io->bus);
 	if (ret)
 		goto err_put_ctx;
+
+	f3rp70_m3io_driver_detect_extr(io);
 
 	ret = f3rp70_m3io_driver_acquire_syshw(dev, io);
 	if (ret)
@@ -115,6 +140,17 @@ static int f3rp70_m3io_driver_probe(struct platform_device *pdev)
 		if (ret) {
 			io->irq = -1;
 			goto err_put_bus;
+		}
+		/*
+		 * Keep the shared I/O IRQ unmasked on primary CPUs with a
+		 * parent LR module so hot-added extension units are detected
+		 * even before user space registers any I/O notify slot.
+		 */
+		if (io->monitor_extr) {
+			mutex_lock(&io->lock);
+			io->irq_enabled = true;
+			enable_irq(io->irq);
+			mutex_unlock(&io->lock);
 		}
 	}
 
@@ -142,6 +178,7 @@ static int f3rp70_m3io_driver_probe(struct platform_device *pdev)
 err_unpublish:
 	__f3rp70_m3io_unpublish(io);
 err_free_irq:
+	__f3rp70_m3io_irq_stop(io);
 	platform_set_drvdata(pdev, NULL);
 	if (io->irq >= 0)
 		free_irq(io->irq, io);

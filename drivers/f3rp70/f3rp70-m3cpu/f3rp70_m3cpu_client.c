@@ -41,26 +41,17 @@ static int f3rp70_m3cpu_client_clear_flags(struct f3rp70_bus *bus,
 					    F3RP70_M3CPU_CCA_FLAG_CLEAR);
 }
 
-static bool f3rp70_m3cpu_client_cmd_ready(struct f3rp70_m3cpu *cpu,
-					  unsigned int dest_slot,
-					  u8 *res_flag, int *io_err)
+/*
+ * Non-blocking wait_event condition: must NEVER take sleeping locks or touch
+ * MMIO because wait_event_killable_timeout() evaluates it with task state set
+ * to TASK_KILLABLE. Sequence advances on COD_MEND, ring error, and teardown.
+ */
+static bool f3rp70_m3cpu_client_cmd_woke(struct f3rp70_m3cpu *cpu,
+					 unsigned int slot, int seq)
 {
-	bool done;
-
-	mutex_lock(&cpu->lock);
-	if (cpu->removing) {
-		*io_err = -ENODEV;
-		done = true;
-	} else if (cpu->ring_state.error) {
-		*io_err = cpu->ring_state.error;
-		done = true;
-	} else {
-		*io_err = f3rp70_bus_cpu_cca_read_res_flag(cpu->bus, dest_slot,
-							   res_flag);
-		done = (*io_err != 0) || (*res_flag != 0);
-	}
-	mutex_unlock(&cpu->lock);
-	return done;
+	return atomic_read(&cpu->cmd_seq[slot]) != seq ||
+	       READ_ONCE(cpu->removing) ||
+	       READ_ONCE(cpu->ring_state.error) != 0;
 }
 
 static unsigned long f3rp70_m3cpu_client_cmd_timeout(const u8 timeout[4])
@@ -128,7 +119,7 @@ int __f3rp70_m3cpu_client_access_cmd(struct f3rp70_m3cpu *cpu,
 	size_t req_len = 0;
 	u8 *req_wire, *res_wire, res_flag = 0;
 	long wait_ret;
-	int io_err = 0, ret;
+	int io_err = 0, seq, ret;
 
 	ret = f3rp70_m3cpu_mcmd_validate_req(&cmd->request, little_endian);
 	if (ret)
@@ -176,8 +167,12 @@ int __f3rp70_m3cpu_client_access_cmd(struct f3rp70_m3cpu *cpu,
 	deadline = jiffies + timeout_jiffies;
 
 	/* Lock order: cmd_lock[slot] -> cpu->lock -> bus->lock. */
-	mutex_lock(&cpu->cmd_lock[slot]);
+	if (mutex_lock_killable(&cpu->cmd_lock[slot])) {
+		kfree(req_wire);
+		return -ERESTARTSYS;
+	}
 	mutex_lock(&cpu->lock);
+	seq = atomic_read(&cpu->cmd_seq[slot]);
 	ret = f3rp70_m3cpu_client_submit_locked(cpu, dest_slot, req_wire,
 						req_len);
 	mutex_unlock(&cpu->lock);
@@ -195,32 +190,45 @@ int __f3rp70_m3cpu_client_access_cmd(struct f3rp70_m3cpu *cpu,
 		else
 			remaining = deadline - jiffies;
 
-		res_flag = 0;
-		io_err = 0;
 		wait_ret = wait_event_killable_timeout(cpu->cmd_wq[slot],
-						       f3rp70_m3cpu_client_cmd_ready(cpu,
-										     dest_slot,
-										     &res_flag,
-										     &io_err),
+						       f3rp70_m3cpu_client_cmd_woke(cpu,
+										    slot,
+										    seq),
 						       remaining);
 
 		mutex_lock(&cpu->lock);
+		seq = atomic_read(&cpu->cmd_seq[slot]);
 		if (cpu->removing) {
 			ret = -ENODEV;
 			break;
 		}
-		if (io_err) {
-			ret = io_err == -ENODEV ? -ENODEV :
-						  -F3RP70_M3CPU_ERR_INTERNAL;
+		if (cpu->ring_state.error) {
+			ret = cpu->ring_state.error == -ENODEV ?
+			      -ENODEV : -F3RP70_M3CPU_ERR_INTERNAL;
 			break;
 		}
 		if (wait_ret == -ERESTARTSYS) {
 			ret = -ERESTARTSYS;
 			break;
 		}
-		if (!res_flag) {
-			ret = -F3RP70_M3CPU_ERR_TIMEOUT;
+
+		res_flag = 0;
+		io_err = f3rp70_bus_cpu_cca_read_res_flag(cpu->bus, dest_slot,
+							  &res_flag);
+		if (io_err) {
+			ret = io_err == -ENODEV ? -ENODEV :
+						  -F3RP70_M3CPU_ERR_INTERNAL;
 			break;
+		}
+		if (!res_flag) {
+			if (!timeout_jiffies || wait_ret == 0 ||
+			    time_after_eq(jiffies, deadline)) {
+				ret = -F3RP70_M3CPU_ERR_TIMEOUT;
+				break;
+			}
+			/* Spurious or early wakeup before res_flag latched; keep waiting. */
+			mutex_unlock(&cpu->lock);
+			continue;
 		}
 
 		ret = f3rp70_m3cpu_client_read_res_locked(cpu, dest_slot, cmd,
@@ -249,6 +257,7 @@ int __f3rp70_m3cpu_client_access_cmd(struct f3rp70_m3cpu *cpu,
 			ret = -F3RP70_M3CPU_ERR_TIMEOUT;
 			break;
 		}
+		seq = atomic_read(&cpu->cmd_seq[slot]);
 		ret = f3rp70_m3cpu_client_submit_locked(cpu, dest_slot,
 							req_wire, req_len);
 		if (ret) {

@@ -289,10 +289,8 @@ static int f3rp70_m3flnet_chrdev_read_com(struct f3rp70_m3flnet *flnet,
 								   addr_off,
 								   sz);
 
-		if (__f3rp70_m3flnet_io_sprdend_on_locked(flnet, mod)) {
+		if (__f3rp70_m3flnet_io_sprdend_on_locked(flnet, mod) && !ret)
 			ret = -F3RP70_M3FLNET_ERR_IOBUS_ERROR;
-			goto out_unlock;
-		}
 		if (ret)
 			goto out_unlock;
 

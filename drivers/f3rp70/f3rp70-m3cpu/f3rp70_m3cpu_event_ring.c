@@ -25,9 +25,15 @@ static int f3rp70_m3cpu_event_ring_fault(struct f3rp70_m3cpu_event_ring_state *s
 					 enum f3rp70_m3cpu_ring_stage stage,
 					 unsigned int ring)
 {
-	state->error = error > 0 ? -EPROTO : error;
-	ops->failed(ops->context, state->error, stage, ring);
-	return state->error;
+	int err = error > 0 ? -EPROTO : error;
+
+#ifdef __KERNEL__
+	WRITE_ONCE(state->error, err);
+#else
+	state->error = err;
+#endif
+	ops->failed(ops->context, err, stage, ring);
+	return err;
 }
 
 bool f3rp70_m3cpu_event_ring_valid(const struct f3rp70_m3cpu_event_ring *ring,

@@ -282,6 +282,9 @@ static int f3rp70_phy_dump_driver_find_converter_bus(struct phy_device *phydev,
 
 	*stage = "converter-node";
 	for_each_compatible_node(converter_np, NULL, "xlnx,gmii-to-rgmii-1.0") {
+		if (!of_device_is_available(converter_np))
+			continue;
+
 		converter_phy_np = of_parse_phandle(converter_np, "phy-handle", 0);
 		if (!converter_phy_np)
 			continue;

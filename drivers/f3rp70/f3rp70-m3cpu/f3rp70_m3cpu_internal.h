@@ -4,13 +4,16 @@
 #ifndef F3RP70_M3CPU_INTERNAL_H
 #define F3RP70_M3CPU_INTERNAL_H
 
+#include <linux/atomic.h>
 #include <linux/build_bug.h>
 #include <linux/fs.h>
 #include <linux/interrupt.h>
 #include <linux/kref.h>
 #include <linux/miscdevice.h>
 #include <linux/mutex.h>
+#include <linux/notifier.h>
 #include <linux/wait.h>
+#include <linux/workqueue.h>
 
 #include "f3rp70_bus.h"
 #include "f3rp70_m3cpu.h"
@@ -45,12 +48,17 @@ struct f3rp70_m3cpu {
 	struct mutex lock;
 	struct mutex cmd_lock[F3RP70_M3CPU_SLOTS]; /* Per-slot M-command lock */
 	wait_queue_head_t cmd_wq[F3RP70_M3CPU_SLOTS];
+	atomic_t cmd_seq[F3RP70_M3CPU_SLOTS];
 	bool removing;
 	struct miscdevice misc;
 	int irq;
 	bool irq_enabled;
 	int qid[F3RP70_M3CPU_SLOTS];
 	struct f3rp70_m3cpu_event_ring_state ring_state;
+	struct notifier_block iot_nb;
+	bool iot_nb_registered;
+	struct work_struct subunit_sync_work;
+	atomic_t pending_subunit_sync;
 	u32 sndcnt;
 	u64 failures;
 };
@@ -72,6 +80,9 @@ int __f3rp70_m3cpu_event_send_mcom(struct f3rp70_m3cpu *cpu,
 int __f3rp70_m3cpu_client_access_cmd(struct f3rp70_m3cpu *cpu,
 				     struct m3cpu_cmd *cmd, bool little_endian);
 void __f3rp70_m3cpu_event_stop(struct f3rp70_m3cpu *cpu);
+int __f3rp70_m3cpu_event_iot_notify(struct notifier_block *nb,
+				    unsigned long unit_mask, void *data);
+void __f3rp70_m3cpu_event_subunit_sync_work(struct work_struct *work);
 irqreturn_t __f3rp70_m3cpu_event_irq_thread(int irq, void *context);
 
 #endif

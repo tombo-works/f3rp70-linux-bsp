@@ -182,7 +182,7 @@ static long f3rp70_m3io_dma_check_ioctl(struct f3rp70_m3io *io,
 
 	ret = f3rp70_bus_dma_wait(io->bus, (unsigned int)arg,
 				  F3RP70_M3IO_DMA_WAIT_MS);
-	if (ret == -ETIMEDOUT || ret == -EIO) {
+	if (ret == -ETIMEDOUT || ret == -EIO || ret == -EBUSY) {
 		dev_warn_ratelimited(io->dev, "DMA ch%lu wait failed: %d\n",
 				     arg, ret);
 		return -F3RP70_M3IO_ERR_DMA_ERROR;

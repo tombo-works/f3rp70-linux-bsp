@@ -141,8 +141,6 @@ int f3rp70_bus_access_ras_write_alarm_control(const struct f3rp70_bus_mmio_ops *
 					      u32 value);
 int f3rp70_bus_access_ras_read_alarm_status(const struct f3rp70_bus_mmio_ops *ops,
 					    u32 *value);
-int f3rp70_bus_access_ras_write_alarm_status(const struct f3rp70_bus_mmio_ops *ops,
-					     u32 value);
 int f3rp70_bus_access_ras_reset(const struct f3rp70_bus_mmio_ops *ops);
 int f3rp70_bus_access_ras_read_cpu_status(const struct f3rp70_bus_mmio_ops *ops,
 					  unsigned int target_slot, u8 *status);

@@ -7,7 +7,7 @@ $schema: http://devicetree.org/meta-schemas/core.yaml#
 title: Yokogawa F3RP70 PL RTC bridge
 
 maintainers:
-  - ryota.kinukawa@tombo-works.com
+  - kinukawa@tombo-works.com
 
 description: |
   Board-specific MMIO bridge to the RTC-4574. Register layout and protocol

@@ -25,15 +25,16 @@ struct f3rp70_phy_dump_buf {
 	size_t cap;
 };
 
-static int f3rp70_phy_dump_cli_append(struct f3rp70_phy_dump_buf *buf,
-				      const char *fmt, ...)
+static int __attribute__((format(printf, 2, 3)))
+f3rp70_phy_dump_cli_append(struct f3rp70_phy_dump_buf *buf,
+			   const char *fmt, ...)
 {
 	va_list args, copy;
 	int needed;
 
 	va_start(args, fmt);
 	va_copy(copy, args);
-	needed = vsnprintf(buf->data + buf->len,
+	needed = vsnprintf(buf->data ? buf->data + buf->len : NULL,
 			   buf->cap > buf->len ? buf->cap - buf->len : 0,
 			   fmt, args);
 	va_end(args);
@@ -104,17 +105,14 @@ static void f3rp70_phy_dump_cli_show_help(const struct f3rp70_phy_dump_env *env,
 			has_issues = true;
 		}
 	} else if (stat(env->dev_path, &st) != 0 || !S_ISCHR(st.st_mode)) {
-		if (uname(&uts) == 0) {
-			snprintf(path, sizeof(path), "%s/%s/updates/%s",
-				 env->module_root, uts.release,
-				 F3RP70_PHY_DUMP_MODULE_FILE);
-			if (stat(path, &st) != 0 || !S_ISREG(st.st_mode)) {
-				if (!has_issues)
-					fprintf(out, "Dependency status (missing/mismatched):\n");
-				fprintf(out, "MMD module file is missing: %s\n",
-					path);
-				has_issues = true;
-			}
+		if (uname(&uts) == 0 &&
+		    !__f3rp70_phy_dump_sysfs_module_file_exists(env, uts.release)) {
+			if (!has_issues)
+				fprintf(out, "Dependency status (missing/mismatched):\n");
+			fprintf(out,
+				"MMD module file is missing under %s/%s (updates/ or kernel/drivers/f3rp70/f3rp70-phy-dump/)\n",
+				env->module_root, uts.release);
+			has_issues = true;
 		}
 	}
 

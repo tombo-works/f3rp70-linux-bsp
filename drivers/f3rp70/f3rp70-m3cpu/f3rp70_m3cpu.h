@@ -38,7 +38,8 @@ void f3rp70_m3cpu_put(struct f3rp70_m3cpu *cpu);
  *
  * Returns 0 on success, -EINVAL for invalid handle/slot, -ENODEV if the
  * handle has been unpublished, -ENXIO if the target peer CPU slot is absent,
- * or a negative errno / positive bus error code from f3rp70-bus.
+ * or a negative errno / negated bank 1 bus error code (-F3RP70_BUS_ERR_*)
+ * from f3rp70-bus.
  */
 int f3rp70_m3cpu_send_mcom_event(struct f3rp70_m3cpu *cpu,
 				 unsigned int target_slot, u16 req_id);

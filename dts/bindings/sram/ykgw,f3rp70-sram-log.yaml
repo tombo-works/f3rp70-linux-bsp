@@ -7,7 +7,7 @@ $schema: http://devicetree.org/meta-schemas/core.yaml#
 title: Yokogawa F3RP70 SRAM Log and MTD Owner
 
 maintainers:
-  - ryota.kinukawa@tombo-works.com
+  - kinukawa@tombo-works.com
 
 description: |
   The F3RP70 SRAM owner acquires the complete 8 MiB region once. The first

@@ -47,10 +47,16 @@ static bool f3rp70_m3mcom_ops_retry_bus(struct f3rp70_m3mcom *srv, int ret,
 		return false;
 	f3rp70_bus_put(srv->bus);
 	srv->bus = NULL;
-	if (!*cached)
-		return false;
-	*cached = false;
-	return f3rp70_bus_get_active(&srv->bus) == 0;
+	srv->table_dirty = true;
+	if (*cached) {
+		*cached = false;
+		if (f3rp70_bus_get_active(&srv->bus) == 0)
+			return true;
+	}
+	mutex_lock(&srv->lock);
+	srv->tbl_num = 0;
+	mutex_unlock(&srv->lock);
+	return false;
 }
 
 static int f3rp70_m3mcom_ops_ensure_m3cpu(struct f3rp70_m3mcom *srv,

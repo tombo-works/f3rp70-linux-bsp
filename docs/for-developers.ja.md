@@ -20,13 +20,21 @@ xzcat patch-6.12.111-rt21.patch.xz | patch -d linux-src -p1 --fuzz=0
 # 3. F3RP70 BSP の必須パッチ・ボード DTS・in-tree drivers/f3rp70 を適用
 ./scripts/apply-to-kernel.sh linux-src
 
-# 4. Zynq 単体ベース defconfig へ BSP フラグメントをマージ（RT ON 時は f3rp70-rt.fragment も追加）
+# 4. Zynq 単体ベース defconfig へ BSP フラグメントをマージ（RT ON 時は ../configs/f3rp70-rt.fragment も追加）し、
+#    全 13 F3RP70 ドライバを有効化（=m、組込時は --enable）した上で olddefconfig を実行
 make -C linux-src ARCH=arm CROSS_COMPILE=arm-linux-gnueabihf- O=../kout xilinx_zynq_defconfig
 (
   cd linux-src
   ARCH=arm CROSS_COMPILE=arm-linux-gnueabihf- ./scripts/kconfig/merge_config.sh -m -O ../kout \
-      ../kout/.config "$PWD/../f3rp70-linux-bsp/configs/f3rp70-base.fragment"
+      ../kout/.config ../configs/f3rp70-base.fragment
+  for sym in F3RP70_SYSHW F3RP70_SRAM F3RP70_RTC F3RP70_BUS \
+             F3RP70_M3SYSCTL F3RP70_M3IO F3RP70_M3CPU F3RP70_M3RAS \
+             F3RP70_M3DEV F3RP70_M3WDT F3RP70_M3MCOM F3RP70_M3FLNET \
+             F3RP70_PHY_DUMP; do
+    ./scripts/config --file ../kout/.config --module "$sym"
+  done
 )
+make -C linux-src ARCH=arm CROSS_COMPILE=arm-linux-gnueabihf- O=../kout olddefconfig
 
 # 5. zImage・DTB をビルドし、drivers/f3rp70/ の厳格な W=1 -Werror を検証
 make -C linux-src ARCH=arm CROSS_COMPILE=arm-linux-gnueabihf- O=../kout -j"$(nproc)" \

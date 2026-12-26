@@ -572,9 +572,10 @@ static long f3rp70_m3io_chrdev_register_ioctl(struct f3rp70_m3io *io,
 	if (io->removing) {
 		ret = -ENODEV;
 	} else {
-		if (!mod.prepared)
-			ret = __f3rp70_m3io_access_read_mod(io, reg.unit,
-							    reg.slot, &mod);
+		ret = __f3rp70_m3io_access_check_register(io, reg.unit,
+							  reg.slot, width,
+							  reg.first, reg.count,
+							  true, &mod);
 		if (!ret)
 			ret = __f3rp70_m3io_access_transfer_register(io, &mod,
 								     width,

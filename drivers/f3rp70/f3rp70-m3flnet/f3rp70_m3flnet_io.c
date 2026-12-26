@@ -851,7 +851,7 @@ int __f3rp70_m3flnet_io_write_flcom12_locked(struct f3rp70_m3flnet *flnet,
 	if (defer_on_change && changed)
 		return 0;
 
-	if (!myinf.l_size && !myinf.w_size)
+	if ((!myinf.l_size || !reln) && (!myinf.w_size || !regn))
 		return 0;
 
 	mod = &flnet->mods[table_no];
@@ -891,8 +891,8 @@ int __f3rp70_m3flnet_io_write_flcom12_locked(struct f3rp70_m3flnet *flnet,
 	if (f3rp70_m3flnet_io_write16(flnet, mod,
 				      (u32)mod->bufcnt_off +
 				      F3RP70_M3FLNET_BUFCNT_SPWRREQ_OFF,
-				      &flag, 1))
-		return -F3RP70_M3FLNET_ERR_IOBUS_ERROR;
+				      &flag, 1) && !ret)
+		ret = -F3RP70_M3FLNET_ERR_IOBUS_ERROR;
 
 	return ret;
 }

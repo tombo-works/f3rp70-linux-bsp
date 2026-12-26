@@ -17,10 +17,11 @@ if F3RP70_DRIVERS
 
 config F3RP70_SYSHW
 	tristate "F3RP70 board system hardware driver (LEDs, rotary/mode switches)"
-	depends on I2C
+	depends on OF && HAS_IOMEM && (GPIOLIB || COMPILE_TEST)
 	help
-	  Level 1 physical hardware driver owning the F3RP70 I2C1 LEDs,
-	  rotary/mode switches, and board hardware status registers.
+	  Level 1 physical hardware driver owning the F3RP70 front-panel
+	  LEDs (MMIO), rotary/mode switches (GPIO), and board hardware
+	  status registers.
 
 config F3RP70_SRAM
 	tristate "F3RP70 battery-backed SRAM owner (MTD and log ring)"
@@ -51,7 +52,7 @@ config F3RP70_BUS
 
 config F3RP70_M3SYSCTL
 	tristate "F3RP70 M3 system control interface (/dev/m3sysctl, /proc/m3log)"
-	depends on F3RP70_SYSHW && F3RP70_SRAM && LEDS_CLASS
+	depends on F3RP70_SYSHW && F3RP70_SRAM && LEDS_CLASS && MMC
 	help
 	  Level 2 facade driver providing /dev/m3sysctl and /proc/m3log for
 	  LEDs, switches, battery status, SD status, and persistent M3 logs.

@@ -88,6 +88,7 @@ MODULE_PARM_DESC(ticks4mcmdsrv, "mcmd server polling cycle (1..60s in ticks or m
 static int __init f3rp70_m3mcom_driver_init(void)
 {
 	struct f3rp70_m3mcom *srv;
+	unsigned int init_entries;
 	int init_ticks;
 	int ret;
 
@@ -145,26 +146,37 @@ static int __init f3rp70_m3mcom_driver_init(void)
 		.fops = &__f3rp70_m3mcom_chrdev_fops,
 		.mode = 0666,
 	};
-	ret = misc_register(&srv->misc);
-	if (ret)
-		goto err_remove_proc;
 
+	/*
+	 * Publish instance before misc_register() so sysfs ticks4mcmdsrv
+	 * updates and ioctl mode switches serialize cleanly from the first FD.
+	 */
 	mutex_lock(&f3rp70_m3mcom_driver_lock);
 	mutex_lock(&srv->lock);
 	init_ticks = READ_ONCE(f3rp70_m3mcom_driver_ticks);
 	srv->ticks = __f3rp70_m3mcom_driver_clamp_period(init_ticks,
 							 srv->ms_mode);
 	WRITE_ONCE(f3rp70_m3mcom_driver_ticks, srv->ticks);
+	init_entries = srv->tbl_num;
 	mutex_unlock(&srv->lock);
 	f3rp70_m3mcom_driver_instance = srv;
 	mutex_unlock(&f3rp70_m3mcom_driver_lock);
+
+	ret = misc_register(&srv->misc);
+	if (ret)
+		goto err_clear_instance;
+
 	wake_up_process(srv->thread);
 
 	dev_info(srv->misc.this_device, "ready; minor=%d entries=%u\n",
-		 srv->misc.minor, srv->tbl_num);
+		 srv->misc.minor, init_entries);
 	return 0;
 
-err_remove_proc:
+err_clear_instance:
+	mutex_lock(&f3rp70_m3mcom_driver_lock);
+	if (f3rp70_m3mcom_driver_instance == srv)
+		f3rp70_m3mcom_driver_instance = NULL;
+	mutex_unlock(&f3rp70_m3mcom_driver_lock);
 	proc_remove(srv->proc_entry);
 err_stop_thread:
 	kthread_stop(srv->thread);

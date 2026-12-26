@@ -92,10 +92,15 @@ static int f3rp70_m3cpu_driver_probe(struct platform_device *pdev)
 	cpu->dev = get_device(dev);
 	kref_init(&cpu->ref);
 	mutex_init(&cpu->lock);
+	INIT_WORK(&cpu->subunit_sync_work,
+		  __f3rp70_m3cpu_event_subunit_sync_work);
+	atomic_set(&cpu->pending_subunit_sync, 0);
+	cpu->iot_nb.notifier_call = __f3rp70_m3cpu_event_iot_notify;
 	cpu->irq = -1;
 	for (i = 0; i < F3RP70_M3CPU_SLOTS; i++) {
 		mutex_init(&cpu->cmd_lock[i]);
 		init_waitqueue_head(&cpu->cmd_wq[i]);
+		atomic_set(&cpu->cmd_seq[i], 0);
 		cpu->qid[i] = -1;
 	}
 
@@ -135,6 +140,12 @@ static int f3rp70_m3cpu_driver_probe(struct platform_device *pdev)
 	ret = f3rp70_bus_cpu_set_progrun(cpu->bus, true);
 	if (ret)
 		dev_warn(dev, "failed to set CMI progrun: %d\n", ret);
+
+	ret = f3rp70_bus_register_iot_notifier(cpu->bus, &cpu->iot_nb);
+	if (ret)
+		dev_warn(dev, "failed to register IOT notifier: %d\n", ret);
+	else
+		cpu->iot_nb_registered = true;
 
 	/* Keep SPI 31 unmasked during normal operation to drain DCA rings. */
 	mutex_lock(&cpu->lock);

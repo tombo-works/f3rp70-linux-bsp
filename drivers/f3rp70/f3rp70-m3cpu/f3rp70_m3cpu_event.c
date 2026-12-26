@@ -52,8 +52,10 @@ void __f3rp70_m3cpu_event_wake_all_cmds_locked(struct f3rp70_m3cpu *cpu)
 {
 	unsigned int i;
 
-	for (i = 0; i < F3RP70_M3CPU_SLOTS; i++)
+	for (i = 0; i < F3RP70_M3CPU_SLOTS; i++) {
+		atomic_inc(&cpu->cmd_seq[i]);
 		wake_up_all(&cpu->cmd_wq[i]);
+	}
 }
 
 static void f3rp70_m3cpu_event_report_error(struct f3rp70_m3cpu *cpu,
@@ -185,9 +187,16 @@ static int f3rp70_m3cpu_event_handle(void *context,
 	 * while rings 4..7 carry peer CPU events (COD_MEND 0x91/0x01 and
 	 * SIGNAL 0x80/0x03) indexed by F3RP70_M3CPU_SLOTS + src_slot - 1.
 	 */
+	if (kind == F3RP70_M3CPU_EVENT_SUBUNIT && ring < F3RP70_M3CPU_SLOTS) {
+		atomic_set(&cpu->pending_subunit_sync, 1);
+		if (!cpu->removing)
+			schedule_work(&cpu->subunit_sync_work);
+		return 0;
+	}
 	if (kind == F3RP70_M3CPU_EVENT_COMMAND_END &&
 	    ring >= F3RP70_M3CPU_SLOTS) {
 		slot = ring - F3RP70_M3CPU_SLOTS + 1;
+		atomic_inc(&cpu->cmd_seq[slot - 1]);
 		wake_up_all(&cpu->cmd_wq[slot - 1]);
 		return 0;
 	}
@@ -355,10 +364,10 @@ static int f3rp70_m3cpu_event_send_remote(struct f3rp70_m3cpu *cpu,
 static int f3rp70_m3cpu_event_push_and_signal(struct f3rp70_m3cpu *cpu,
 					      const struct f3rp70_bus_system *sys,
 					      unsigned int target_slot,
+					      unsigned int ring_idx,
 					      const unsigned char *packet,
 					      unsigned int size)
 {
-	unsigned int ring_idx = F3RP70_M3CPU_SLOTS + sys->self_slot - 1U;
 	int ret;
 
 	if (target_slot == sys->self_slot)
@@ -397,8 +406,13 @@ int __f3rp70_m3cpu_event_send(struct f3rp70_m3cpu *cpu,
 	/* Legacy 4.14 stores target slot in signal byte 5 (tmp.unit = sig->slot). */
 	f3rp70_m3cpu_signal_encode(target_slot, signal->name, signal->data,
 				   packet);
-	return f3rp70_m3cpu_event_push_and_signal(cpu, &sys, target_slot,
-						  packet, sizeof(packet));
+	ret = f3rp70_m3cpu_event_push_and_signal(cpu, &sys, target_slot,
+						 F3RP70_M3CPU_SLOTS +
+						 sys.self_slot - 1U,
+						 packet, sizeof(packet));
+	if (ret && ret != -ENODEV && ret != -EBUSY)
+		ret = -F3RP70_M3CPU_ERR_INTERNAL;
+	return ret;
 }
 
 int __f3rp70_m3cpu_event_send_mcom(struct f3rp70_m3cpu *cpu,
@@ -423,7 +437,68 @@ int __f3rp70_m3cpu_event_send_mcom(struct f3rp70_m3cpu *cpu,
 
 	f3rp70_m3cpu_signal_encode_mcom(sys.self_slot, req_id, packet);
 	return f3rp70_m3cpu_event_push_and_signal(cpu, &sys, target_slot,
+						  F3RP70_M3CPU_SLOTS +
+						  sys.self_slot - 1U,
 						  packet, sizeof(packet));
+}
+
+int __f3rp70_m3cpu_event_iot_notify(struct notifier_block *nb,
+				    unsigned long unit_mask, void *data)
+{
+	struct f3rp70_m3cpu *cpu = container_of(nb, struct f3rp70_m3cpu,
+						iot_nb);
+	struct f3rp70_bus_system sys;
+	unsigned int unit, slot;
+	int ret;
+
+	(void)data;
+	mutex_lock(&cpu->lock);
+	if (cpu->removing || cpu->ring_state.error)
+		goto unlock;
+	if (f3rp70_bus_get_system(cpu->bus, &sys) ||
+	    sys.cpuno != F3RP70_BUS_PRIMARY_CPUNO)
+		goto unlock;
+
+	for (unit = 1U; unit < F3RP70_BUS_UNITS; unit++) {
+		unsigned char packet[F3RP70_M3CPU_SUBUNIT_EVENT_SIZE];
+
+		if (!(unit_mask & BIT(unit)))
+			continue;
+		f3rp70_m3cpu_signal_encode_subunit(unit, packet);
+		for (slot = 2U; slot <= F3RP70_M3CPU_SLOTS; slot++) {
+			if (!sys.cpuad[slot - 1U])
+				continue;
+			/* Legacy writeCpuEvent(type=0): system ring = self_slot - 1. */
+			ret = f3rp70_m3cpu_event_push_and_signal(cpu, &sys,
+								 slot,
+								 sys.self_slot - 1U,
+								 packet,
+								 sizeof(packet));
+			if (ret)
+				dev_warn_ratelimited(cpu->dev,
+						     "COD_SUBU notify failed slot=%u unit=%u err=%d\n",
+						     slot, unit, ret);
+		}
+	}
+unlock:
+	mutex_unlock(&cpu->lock);
+	return NOTIFY_OK;
+}
+
+void __f3rp70_m3cpu_event_subunit_sync_work(struct work_struct *work)
+{
+	struct f3rp70_m3cpu *cpu = container_of(work, struct f3rp70_m3cpu,
+						subunit_sync_work);
+	bool changed = false;
+	int ret;
+
+	if (!atomic_xchg(&cpu->pending_subunit_sync, 0))
+		return;
+	ret = f3rp70_bus_subunit_sync_addon(cpu->bus, 0U, &changed);
+	if (ret && ret != -ENODEV && ret != -EACCES)
+		dev_warn_ratelimited(cpu->dev,
+				     "add-on subunit IOT sync failed: %d\n",
+				     ret);
 }
 
 void __f3rp70_m3cpu_event_stop(struct f3rp70_m3cpu *cpu)
@@ -431,8 +506,17 @@ void __f3rp70_m3cpu_event_stop(struct f3rp70_m3cpu *cpu)
 	unsigned int i;
 	int ret;
 
+	/*
+	 * Unregister IOT notifier outside cpu->lock to preserve lock order
+	 * (iot_notifier rwsem -> cpu->lock) and wait for active callbacks.
+	 */
+	if (cpu->iot_nb_registered) {
+		f3rp70_bus_unregister_iot_notifier(cpu->bus, &cpu->iot_nb);
+		cpu->iot_nb_registered = false;
+	}
+
 	mutex_lock(&cpu->lock);
-	cpu->removing = true;
+	WRITE_ONCE(cpu->removing, true);
 	__f3rp70_m3cpu_event_mask_irq_locked(cpu);
 	__f3rp70_m3cpu_event_wake_all_cmds_locked(cpu);
 	for (i = 0; i < F3RP70_M3CPU_SLOTS; i++) {
@@ -448,6 +532,7 @@ void __f3rp70_m3cpu_event_stop(struct f3rp70_m3cpu *cpu)
 	mutex_unlock(&cpu->lock);
 	if (cpu->irq >= 0)
 		synchronize_irq(cpu->irq);
+	cancel_work_sync(&cpu->subunit_sync_work);
 }
 
 irqreturn_t __f3rp70_m3cpu_event_irq_thread(int irq, void *context)
@@ -474,7 +559,7 @@ irqreturn_t __f3rp70_m3cpu_event_irq_thread(int irq, void *context)
 	/* Acknowledge all 4 legacy CPU IRQ lanes before draining rings. */
 	ret = f3rp70_bus_cpu_ack(cpu->bus);
 	if (ret) {
-		cpu->ring_state.error = ret;
+		WRITE_ONCE(cpu->ring_state.error, ret);
 		f3rp70_m3cpu_event_report_error(cpu, ret,
 						F3RP70_M3CPU_RING_SNAPSHOT_ERROR,
 						F3RP70_M3CPU_RINGS);

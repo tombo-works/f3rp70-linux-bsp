@@ -111,7 +111,7 @@ static long f3rp70_m3cpu_chrdev_access_com(struct f3rp70_m3cpu *cpu,
 	if ((mod.type & F3RP70_M3CPU_MOD_TYPE_MASK) !=
 	    F3RP70_M3CPU_MOD_TYPE_CPU)
 		return -F3RP70_M3CPU_ERR_INVALID_MODULE;
-	if (!req.count && !req.pdata)
+	if (!req.pdata)
 		return -F3RP70_M3CPU_ERR_INVALID_NUMBER;
 	if ((u32)req.start + (u32)req.count > F3RP70_BUS_CPU_CRA_WORDS)
 		return -F3RP70_M3CPU_ERR_INVALID_NUMBER;

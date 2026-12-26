@@ -52,7 +52,8 @@ static int f3rp70_phy_dump_args_add_iface(struct f3rp70_phy_dump_args *args,
 	const unsigned char *p;
 	size_t i;
 
-	if (!name || !name[0] || strlen(name) >= F3RP70_PHY_DUMP_IFNAME_SIZE) {
+	if (!name || !name[0] || strlen(name) >= F3RP70_PHY_DUMP_IFNAME_SIZE ||
+	    !strcmp(name, ".") || !strcmp(name, "..")) {
 		snprintf(errbuf, errbuf_size,
 			 "--interface has invalid IFNAME '%s'",
 			 name ? name : "");

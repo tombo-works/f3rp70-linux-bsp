@@ -31,6 +31,7 @@ struct f3rp70_bus;
 #define F3RP70_BUS_UNITS		8U
 #define F3RP70_BUS_SLOTS		16U
 #define F3RP70_BUS_CPU_SLOTS		4U
+#define F3RP70_BUS_PRIMARY_CPUNO	1U
 #define F3RP70_BUS_MOD_COUNT		(F3RP70_BUS_UNITS * F3RP70_BUS_SLOTS)
 #define F3RP70_BUS_WORD_BYTES		2U
 #define F3RP70_BUS_IO_MAX_WORDS		2U
@@ -300,7 +301,6 @@ int f3rp70_bus_ras_write_status(struct f3rp70_bus *bus,
 int f3rp70_bus_ras_read_alarm_control(struct f3rp70_bus *bus, u32 *value);
 int f3rp70_bus_ras_write_alarm_control(struct f3rp70_bus *bus, u32 value);
 int f3rp70_bus_ras_read_alarm_status(struct f3rp70_bus *bus, u32 *value);
-int f3rp70_bus_ras_write_alarm_status(struct f3rp70_bus *bus, u32 value);
 int f3rp70_bus_ras_reset(struct f3rp70_bus *bus);
 int f3rp70_bus_ras_read_cpu_status(struct f3rp70_bus *bus,
 				   unsigned int target_slot, u8 *status);
@@ -319,8 +319,9 @@ int f3rp70_bus_wdt_kick(struct f3rp70_bus *bus);
  * 7. BIC IODMAC and on-chip DMA / FLC DPRAM buffers (m3io/m3flnet; dma_lock).
  * Note units: flc_{burst,read,write} take a byte offset (@flc_offset /
  * @byte_offset) and 16-bit @words.
- * Return values for dma_wait:
+ * Return values for dma_wait (and dma_start/dma_flc_burst on ch 3 contention):
  *   0: completed (or idle channel with status == 0)
+ *   -EBUSY: DMAC channel 3 is in use by another transaction (FLC vs I/O DMA)
  *   -EIO: hardware DMA error (status cleared via STCL)
  *   -ETIMEDOUT: bounded wait expired (status cleared via STCL)
  *   -EINVAL / -ENODEV: invalid parameter or unpublished bus handle
@@ -341,5 +342,32 @@ int f3rp70_bus_dma_flc_read(struct f3rp70_bus *bus, unsigned int byte_offset,
 int f3rp70_bus_dma_flc_write(struct f3rp70_bus *bus, unsigned int byte_offset,
 			     const u16 *data, unsigned int words);
 int f3rp70_bus_dma_flc_zero(struct f3rp70_bus *bus);
+
+/*
+ * 8. Extension-unit (subunit) detection, table sync, and topology updates.
+ * Note: iot_notifier callbacks run after bus->lock is released, so subscribers
+ * may safely invoke sleepable f3rp70-bus APIs (e.g. remote CPU DCA sends).
+ * Return values for f3rp70_bus_io_probe_stray_lr():
+ *   > 0 with *unit_mask_out != 0: extension-unit (1..7) LR interrupt(s) cleared;
+ *       bit (1U << unit) set for each detected extension unit
+ *   > 0 with *unit_mask_out == 0: Unit 0 parent LR interrupt cleared
+ *   0: no pending LR stray interrupt source found
+ *   < 0: -EINVAL / -ENODEV / -ETIMEDOUT
+ */
+int f3rp70_bus_io_lr_dummy_read(struct f3rp70_bus *bus);
+int f3rp70_bus_io_probe_stray_lr(struct f3rp70_bus *bus,
+				 unsigned int *unit_mask_out);
+int f3rp70_bus_subunit_scan(struct f3rp70_bus *bus, unsigned int unit,
+			    bool *changed);
+int f3rp70_bus_subunit_sync_addon(struct f3rp70_bus *bus, unsigned int unit,
+				  bool *changed);
+u32 f3rp70_bus_iot_generation(struct f3rp70_bus *bus);
+#ifdef __KERNEL__
+struct notifier_block;
+int f3rp70_bus_register_iot_notifier(struct f3rp70_bus *bus,
+				     struct notifier_block *nb);
+int f3rp70_bus_unregister_iot_notifier(struct f3rp70_bus *bus,
+				       struct notifier_block *nb);
+#endif
 
 #endif

@@ -51,9 +51,11 @@ struct f3rp70_m3mcom {
 	struct f3rp70_m3io *m3io;
 	bool started;
 	bool ms_mode;
+	bool table_dirty;
 	int ticks;
 	unsigned int tbl_num;
 	unsigned int poll_idx;
+	u32 last_iot_gen;
 	struct f3rp70_m3mcom_poll_entry poll_tbl[F3RP70_M3MCOM_POLL_MAX];
 	u8 req_buf[F3RP70_M3MCOM_FRAME_MAX];
 	u8 res_buf[F3RP70_M3MCOM_FRAME_MAX];

@@ -265,3 +265,38 @@ bool __f3rp70_phy_dump_sysfs_module_loaded(const struct f3rp70_phy_dump_env *env
 		 F3RP70_PHY_DUMP_MODULE_SYSFS_NAME);
 	return stat(path, &st) == 0 && S_ISDIR(st.st_mode);
 }
+
+bool __f3rp70_phy_dump_sysfs_module_file_exists(const struct f3rp70_phy_dump_env *env,
+						const char *kernel_release)
+{
+	static const char * const subdirs[] = {
+		"updates",
+		"kernel/drivers/f3rp70/f3rp70-phy-dump",
+	};
+	static const char * const suffixes[] = {
+		"",
+		".xz",
+		".zst",
+		".gz",
+	};
+	char path[PATH_MAX];
+	struct stat st;
+	size_t i, j;
+
+	if (!env || !env->module_root || !kernel_release || !kernel_release[0])
+		return false;
+
+	for (i = 0; i < sizeof(subdirs) / sizeof(subdirs[0]); i++) {
+		for (j = 0; j < sizeof(suffixes) / sizeof(suffixes[0]); j++) {
+			int n = snprintf(path, sizeof(path), "%s/%s/%s/%s%s",
+					 env->module_root, kernel_release,
+					 subdirs[i], F3RP70_PHY_DUMP_MODULE_FILE,
+					 suffixes[j]);
+
+			if (n > 0 && (size_t)n < sizeof(path) &&
+			    stat(path, &st) == 0 && S_ISREG(st.st_mode))
+				return true;
+		}
+	}
+	return false;
+}

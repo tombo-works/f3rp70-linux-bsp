@@ -10,16 +10,16 @@ The 13 kernel drivers provided by `f3rp70-linux-bsp` consist of **12 resident dr
 
 | Kconfig Symbol | Module Name | Primary Responsibility |
 | --- | --- | --- |
-| `CONFIG_F3RP70_SYSHW` | `f3rp70-syshw` | I2C1 front-panel LEDs, rotary/mode switches, board hardware status registers |
+| `CONFIG_F3RP70_SYSHW` | `f3rp70-syshw` | Front-panel LEDs (MMIO), rotary/mode switches (GPIO), board hardware status registers |
 | `CONFIG_F3RP70_SRAM` | `f3rp70-sram` | Exclusive owner of 8 MiB battery-backed SRAM (7.5 MiB user MTD, system area, 256 KiB log ring) |
 | `CONFIG_F3RP70_RTC` | `f3rp70-rtc` | PL-bridged battery-backed RTC (1970–2069 UTC, 64-bit `time64_t`) |
-| `CONFIG_F3RP70_BUS` | `f3rp70-bus` | PL/M3 backplane bus, IODMAC, IRQ routing, multi-CPU shared memory, MFD child device registration |
+| `CONFIG_F3RP70_BUS` | `f3rp70-bus` | PL/M3 backplane bus, IODMAC, IRQ routing, multi-CPU shared memory, optical expansion subunit (`F3LR01-0N`) scan/hot-add, MFD child device registration |
 
 ### Level 2: Core M3 Subsystem (6 drivers)
 
 | Kconfig Symbol | Module Name | Device / proc | Dependencies |
 | --- | --- | --- | --- |
-| `CONFIG_F3RP70_M3SYSCTL` | `f3rp70-m3sysctl` | `/dev/m3sysctl`, `/proc/m3log` | `SYSHW`, `SRAM`, `LEDS_CLASS` |
+| `CONFIG_F3RP70_M3SYSCTL` | `f3rp70-m3sysctl` | `/dev/m3sysctl`, `/proc/m3log` | `SYSHW`, `SRAM`, `LEDS_CLASS`, `MMC` |
 | `CONFIG_F3RP70_M3IO` | `f3rp70-m3io` | `/dev/m3io` | `BUS`, `SRAM`, `SYSHW`, `SYSVIPC` |
 | `CONFIG_F3RP70_M3CPU` | `f3rp70-m3cpu` | `/dev/m3cpu` | `BUS`, `SYSHW`, `SYSVIPC` |
 | `CONFIG_F3RP70_M3RAS` | `f3rp70-m3ras` | `/dev/m3ras` | `BUS`, `SRAM`, `SYSVIPC` |

@@ -39,7 +39,7 @@ CONFIG_MACB=y
 CONFIG_MICREL_PHY=y
 CONFIG_XILINX_GMII2RGMII=y
 
-# I2C1 (LED/COM/MODE) and SPI0 (QSPI NOR + optional spidev port)
+# I2C1 (board internal I2C1 bus) and SPI0 (QSPI NOR + optional spidev port)
 CONFIG_I2C=y
 CONFIG_I2C_CHARDEV=y
 CONFIG_I2C_CADENCE=y

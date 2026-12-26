@@ -4,12 +4,15 @@
 #ifndef F3RP70_M3IO_INTERNAL_H
 #define F3RP70_M3IO_INTERNAL_H
 
+#include <linux/atomic.h>
 #include <linux/build_bug.h>
 #include <linux/fs.h>
 #include <linux/interrupt.h>
 #include <linux/kref.h>
+#include <linux/ktime.h>
 #include <linux/miscdevice.h>
 #include <linux/mutex.h>
+#include <linux/workqueue.h>
 
 #include "f3rp70_bus.h"
 #include "f3rp70_sram.h"
@@ -47,6 +50,7 @@ static_assert(sizeof(struct m3io_mem_access) == 12, "m3io_mem_access ABI");
 #define F3RP70_M3IO_BUS_ERR_STATUS_ACK	0x80U
 #define F3RP70_M3IO_BUS_ERR_CTRL_CLEAR	0x100U
 #define F3RP70_M3IO_UNEXPECTED_IRQ_LIMIT 10U
+#define F3RP70_M3IO_STRAY_LR_QUIET_MS	1000U
 #define F3RP70_M3IO_SRAM_LOG_LIMIT	8U
 
 enum f3rp70_m3io_reg_action {
@@ -72,12 +76,19 @@ struct f3rp70_m3io {
 	struct miscdevice misc;
 	int irq;
 	bool irq_enabled;
+	bool has_extr;
+	bool monitor_extr;
+	struct work_struct subunit_work;
+	atomic_t pending_subunit_mask;
 	struct f3rp70_m3io_slot_state slots[F3RP70_BUS_MOD_COUNT];
 	struct f3rp70_m3io_irq_counters counters;
 	u16 errcnt_bus;
 	u32 errcode_bus;
 	unsigned int unexpected_irqs;
+	unsigned int stray_lr_irqs;
+	ktime_t stray_lr_last_time;
 	unsigned int sram_bus_logs;
+	unsigned int sram_subunit_logs;
 	bool unexpected_logged;
 };
 
@@ -141,6 +152,7 @@ int __f3rp70_m3io_irq_configure(struct f3rp70_m3io *io,
 				enum f3rp70_m3io_reg_action action,
 				const struct m3io_notify_irq *req);
 void __f3rp70_m3io_irq_stop(struct f3rp70_m3io *io);
+void __f3rp70_m3io_irq_subunit_work(struct work_struct *work);
 irqreturn_t __f3rp70_m3io_irq_thread(int irq, void *context);
 
 bool __f3rp70_m3io_dma_is_cmd(unsigned int cmd);

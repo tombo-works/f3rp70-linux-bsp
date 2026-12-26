@@ -34,6 +34,7 @@ typedef int64_t s64;
  * latching -EBADMSG and masking SPI 31.
  */
 #define F3RP70_M3CPU_EVENT_MAX		238U
+#define F3RP70_M3CPU_SUBUNIT_EVENT_SIZE	4U
 #define F3RP70_M3CPU_MCOM_EVENT_SIZE	8U
 #define F3RP70_M3CPU_SIGNAL_SIZE	22U
 #define F3RP70_M3CPU_SIGNAL_DATA_LEN	2U
@@ -41,6 +42,7 @@ typedef int64_t s64;
 
 #define F3RP70_M3CPU_EVENT_CODE		0U
 #define F3RP70_M3CPU_EVENT_LENGTH	1U
+#define F3RP70_M3CPU_SUBUNIT_UNIT	2U
 #define F3RP70_M3CPU_EVENT_SUBCODE	3U
 #define F3RP70_M3CPU_MCOM_SLOT		4U
 #define F3RP70_M3CPU_MCOM_REQ_ID	6U
@@ -77,6 +79,8 @@ void f3rp70_m3cpu_signal_encode(unsigned int unit,
 				unsigned char out[F3RP70_M3CPU_SIGNAL_SIZE]);
 void f3rp70_m3cpu_signal_encode_mcom(unsigned int self_slot, u16 req_id,
 				     unsigned char out[F3RP70_M3CPU_MCOM_EVENT_SIZE]);
+void f3rp70_m3cpu_signal_encode_subunit(unsigned int unit,
+					unsigned char out[F3RP70_M3CPU_SUBUNIT_EVENT_SIZE]);
 long f3rp70_m3cpu_signal_notify(int qid, unsigned int slot,
 				const void *event, size_t size,
 				const struct f3rp70_m3cpu_sender *sender);

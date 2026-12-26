@@ -113,6 +113,7 @@ int f3rp70_m3io_module_validate_mode(const struct f3rp70_bus_module_info *mod,
 	if ((mod->type & F3RP70_M3IO_TYPE_CLASS_MASK) || !mod->mode_bytes)
 		return -EOPNOTSUPP;
 	if (!f3rp70_m3io_module_window_valid(mod, &span) ||
+	    span < F3RP70_M3IO_REG_MULTI_SETUP ||
 	    !f3rp70_m3io_module_region_valid(mod->address, span,
 					     mod->mode_offset,
 					     mod->mode_bytes,

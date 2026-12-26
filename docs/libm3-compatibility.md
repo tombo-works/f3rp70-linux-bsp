@@ -27,6 +27,7 @@ On `udev`-based systems, install [userspace/udev/99-f3rp70.rules](../userspace/u
 - **Subsystem-specific errno preservation**: Negative custom error codes (157–460 range) expected by existing userspace branches and diagnostics are preserved rather than collapsed into generic errno values.
 - **Interrupt notification via SysV IPC**: `m3io`, `m3cpu`, and `m3ras` deliver interrupt events to user-supplied SysV message queues through the kernel helper `f3rp70_do_msgsnd()` (`CONFIG_SYSVIPC=y` is mandatory).
 - **8 MiB SRAM partitioning**: `f3rp70-sram` exclusively owns the 8 MiB battery-backed SRAM and arbitrates the 7.5 MiB user MTD, system region, and 256 KiB persistent log ring (`/proc/m3log`).
+- **Optical expansion subunit support (`F3LR01-0N`)**: Supports optical expansion Units 1–7 both at boot and on delayed subunit power-on (hot-add dynamic slot registration, `COD_SUBU` peer CPU notification, `m3mcom` table rebuild, SRAM event logging, and `M3RAS_LR_CHK` link/disconnection checks).
 - **Y2038 / 64-bit `time_t` compatibility**: Static ABI audit confirmed that `libm3.so.1.0.2` has zero `time_t` / `timespec` / `timeval` / `stat` dependencies, allowing unmodified `libm3.so.1.0.2` to link and run from 64-bit `time_t` applications past 2038. See [docs/y2038.md](y2038.md).
 
 ## Kernel & Initialization Requirements

@@ -10,16 +10,16 @@
 
 | Kconfig シンボル | モジュール名 | 主な責務 |
 | --- | --- | --- |
-| `CONFIG_F3RP70_SYSHW` | `f3rp70-syshw` | I2C1 前面 LED・ロータリ/モードスイッチ・基板ハードウェア状態レジスタ所有 |
+| `CONFIG_F3RP70_SYSHW` | `f3rp70-syshw` | 前面 LED（MMIO）・ロータリ/モードスイッチ（GPIO）・基板ハードウェア状態レジスタ所有 |
 | `CONFIG_F3RP70_SRAM` | `f3rp70-sram` | 8 MiB バッテリバックアップ SRAM 一元所有（ユーザ MTD 7.5 MiB・システム領域・256 KiB ログリング） |
 | `CONFIG_F3RP70_RTC` | `f3rp70-rtc` | PL ブリッジ経由バッテリバックアップ RTC（1970〜2069 年 UTC、64-bit `time64_t` 対応） |
-| `CONFIG_F3RP70_BUS` | `f3rp70-bus` | PL/M3 バックプレーンバス・IODMAC・IRQ ルーティング・マルチ CPU 共有メモリ・MFD 子デバイス登録 |
+| `CONFIG_F3RP70_BUS` | `f3rp70-bus` | PL/M3 バックプレーンバス・IODMAC・IRQ ルーティング・マルチ CPU 共有メモリ・光増設サブユニット（`F3LR01-0N`）検出/ホットアド・MFD 子デバイス登録 |
 
 ### Level 2: コア M3 サブシステム層（6 ドライバ）
 
 | Kconfig シンボル | モジュール名 | デバイス / proc | 依存先 |
 | --- | --- | --- | --- |
-| `CONFIG_F3RP70_M3SYSCTL` | `f3rp70-m3sysctl` | `/dev/m3sysctl`, `/proc/m3log` | `SYSHW`, `SRAM`, `LEDS_CLASS` |
+| `CONFIG_F3RP70_M3SYSCTL` | `f3rp70-m3sysctl` | `/dev/m3sysctl`, `/proc/m3log` | `SYSHW`, `SRAM`, `LEDS_CLASS`, `MMC` |
 | `CONFIG_F3RP70_M3IO` | `f3rp70-m3io` | `/dev/m3io` | `BUS`, `SRAM`, `SYSHW`, `SYSVIPC` |
 | `CONFIG_F3RP70_M3CPU` | `f3rp70-m3cpu` | `/dev/m3cpu` | `BUS`, `SYSHW`, `SYSVIPC` |
 | `CONFIG_F3RP70_M3RAS` | `f3rp70-m3ras` | `/dev/m3ras` | `BUS`, `SRAM`, `SYSVIPC` |

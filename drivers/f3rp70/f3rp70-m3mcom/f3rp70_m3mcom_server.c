@@ -135,6 +135,7 @@ int __f3rp70_m3mcom_server_build_table(struct f3rp70_m3mcom *srv)
 	struct f3rp70_bus_system sys;
 	struct f3rp70_bus_module_info mod;
 	unsigned int unit, slot, idx, self_idx, count = 0;
+	u32 gen;
 	int ret;
 
 	if (!srv->bus) {
@@ -142,6 +143,9 @@ int __f3rp70_m3mcom_server_build_table(struct f3rp70_m3mcom *srv)
 		if (ret)
 			return ret;
 	}
+
+	/* Snapshot generation before scanning so concurrent updates trigger a rescan. */
+	gen = f3rp70_bus_iot_generation(srv->bus);
 
 	ret = f3rp70_bus_get_system(srv->bus, &sys);
 	if (ret) {
@@ -196,7 +200,9 @@ int __f3rp70_m3mcom_server_build_table(struct f3rp70_m3mcom *srv)
 	mutex_lock(&srv->lock);
 	memcpy(srv->poll_tbl, tbl, sizeof(tbl));
 	srv->tbl_num = count;
+	srv->last_iot_gen = gen;
 	mutex_unlock(&srv->lock);
+	srv->table_dirty = false;
 	return 0;
 }
 
@@ -250,6 +256,8 @@ static bool f3rp70_m3mcom_server_handle_mem(struct f3rp70_m3mcom *srv,
 
 	f3rp70_m3mcom_cmd_exec(&srv->ops, &srv->cmd_work, srv->req_buf,
 			       srv->res_buf, e->res_size);
+	if (!srv->bus)
+		return false;
 
 	res_data_size = f3rp70_m3mcom_cmd_get_u16(srv->res_buf +
 						  F3RP70_M3MCOM_OFF_DATA_SIZE);
@@ -529,6 +537,8 @@ static bool f3rp70_m3mcom_server_handle_io(struct f3rp70_m3mcom *srv,
 	else
 		f3rp70_m3mcom_cmd_exec(&srv->ops, &srv->cmd_work, srv->req_buf,
 				       srv->res_buf, e->res_size);
+	if (!srv->bus)
+		return false;
 
 	if (!f3rp70_m3mcom_server_io_write_res(srv, e))
 		return false;
@@ -550,8 +560,11 @@ static bool f3rp70_m3mcom_server_poll_once(struct f3rp70_m3mcom *srv)
 	unsigned int tbl_num, idx, start;
 	bool handled = false;
 
-	if (!srv->bus && __f3rp70_m3mcom_server_build_table(srv))
-		return false;
+	if (!srv->bus || srv->table_dirty ||
+	    f3rp70_bus_iot_generation(srv->bus) != srv->last_iot_gen) {
+		if (__f3rp70_m3mcom_server_build_table(srv))
+			return false;
+	}
 
 	tbl_num = srv->tbl_num;
 	if (!tbl_num)

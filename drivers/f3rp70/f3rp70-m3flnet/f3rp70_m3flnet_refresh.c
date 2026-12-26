@@ -173,8 +173,10 @@ static void f3rp70_m3flnet_refresh_out_locked(struct f3rp70_m3flnet *flnet,
 	struct f3rp70_m3flnet_myinf myinf = mod->myinf;
 	unsigned int rel_flc_off, reg_flc_off;
 	u32 reln = 0, regn = 0;
+	int ret;
 
-	if (__f3rp70_m3flnet_io_check_link_locked(flnet, mod) == 0) {
+	ret = __f3rp70_m3flnet_io_check_link_locked(flnet, mod);
+	if (ret == 0) {
 		rel_flc_off = f3rp70_m3flnet_table_flc_offset(table_no,
 							      F3RP70_M3FLNET_FLBUF_L_RL_OFF +
 							      (unsigned int)myinf.l_address *
@@ -217,16 +219,22 @@ static void f3rp70_m3flnet_refresh_out_locked(struct f3rp70_m3flnet *flnet,
 				reln = myinf.l_size;
 		}
 
-		(void)__f3rp70_m3flnet_io_write_flcom12_locked(flnet, table_no,
+		ret = __f3rp70_m3flnet_io_write_flcom12_locked(flnet, table_no,
 							       reln,
 							       rel_flc_off,
 							       regn,
 							       reg_flc_off,
 							       true);
+		if (ret && ret != -F3RP70_M3FLNET_ERR_NOLINK)
+			pr_warn_ratelimited("f3rp70-m3flnet: refresh_out write_flcom12 failed sys=%u err=%d\n",
+					    mod->sys_no, ret);
 	}
 
-	(void)__f3rp70_m3flnet_io_write_com_status_locked(flnet, table_no,
+	ret = __f3rp70_m3flnet_io_write_com_status_locked(flnet, table_no,
 							  &flnet->cpusts);
+	if (ret && ret != -F3RP70_M3FLNET_ERR_NOLINK)
+		pr_warn_ratelimited("f3rp70-m3flnet: refresh_out write_com_status failed sys=%u err=%d\n",
+				    mod->sys_no, ret);
 }
 
 void __f3rp70_m3flnet_refresh_cycle(struct f3rp70_m3flnet *flnet)

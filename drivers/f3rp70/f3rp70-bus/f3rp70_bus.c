@@ -117,6 +117,8 @@ void __f3rp70_bus_unpublish(struct f3rp70_bus *bus)
 	mutex_unlock(&bus->lock);
 	mutex_lock(&bus->dma_lock);
 	bus->dma_live = false;
+	bus->dma_ch3_io_busy = false;
+	bus->dma_ch3_flc_busy = false;
 	mutex_unlock(&bus->dma_lock);
 	mutex_unlock(&f3rp70_bus_registry_lock);
 }
@@ -370,25 +372,6 @@ int f3rp70_bus_ras_read_alarm_status(struct f3rp70_bus *bus, u32 *value)
 	return ret;
 }
 EXPORT_SYMBOL_GPL(f3rp70_bus_ras_read_alarm_status);
-
-int f3rp70_bus_ras_write_alarm_status(struct f3rp70_bus *bus, u32 value)
-{
-	int ret;
-
-	if (!bus)
-		return -EINVAL;
-	ret = __f3rp70_bus_lock_live(bus);
-	if (ret)
-		return ret;
-	if (!bus->pl_icr_ready)
-		ret = -ENODEV;
-	else
-		ret = f3rp70_bus_access_ras_write_alarm_status(&bus->ops,
-							       value);
-	mutex_unlock(&bus->lock);
-	return ret;
-}
-EXPORT_SYMBOL_GPL(f3rp70_bus_ras_write_alarm_status);
 
 int f3rp70_bus_ras_reset(struct f3rp70_bus *bus)
 {

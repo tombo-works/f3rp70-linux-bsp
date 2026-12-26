@@ -182,6 +182,8 @@ static int f3rp70_bus_driver_probe(struct platform_device *pdev)
 	mutex_init(&bus->lock);
 	mutex_init(&bus->dma_lock);
 	raw_spin_lock_init(&bus->wdt_lock);
+	atomic_set(&bus->iot_gen, 0);
+	BLOCKING_INIT_NOTIFIER_HEAD(&bus->iot_notifier);
 	bus->ops = (struct f3rp70_bus_mmio_ops) {
 		.context = bus,
 		.read8 = f3rp70_bus_driver_read8,

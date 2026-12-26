@@ -230,9 +230,9 @@ static int f3rp70_bus_access_validate_io(const struct f3rp70_bus_mmio_ops *ops,
 	if (ret)
 		return ret;
 
-	/* mod->end is the inclusive end address of the module window. */
+	/* mod->end is the inclusive end address; empty slots have address == 0 && end == 0. */
 	bytes = words * addr->width;
-	if (mod->end < mod->address || (mod->address & 1) ||
+	if (mod->end <= mod->address || (mod->address & 1) ||
 	    mod->end - mod->address > F3RP70_BUS_ADDRESS_MASK -
 				      (mod->address & F3RP70_BUS_ADDRESS_MASK) ||
 	    ((mod->address + addr->offset) & (addr->width - 1)) ||
@@ -564,16 +564,6 @@ int f3rp70_bus_access_ras_read_alarm_status(const struct f3rp70_bus_mmio_ops *op
 		return -EINVAL;
 	*value = ops->read32(ops->context, F3RP70_BUS_REG_PL_ICR,
 			     F3RP70_BUS_PL_ICR_ALARM_STATUS);
-	return 0;
-}
-
-int f3rp70_bus_access_ras_write_alarm_status(const struct f3rp70_bus_mmio_ops *ops,
-					     u32 value)
-{
-	if (!ops)
-		return -EINVAL;
-	ops->write32(ops->context, F3RP70_BUS_REG_PL_ICR,
-		     F3RP70_BUS_PL_ICR_ALARM_STATUS, value);
 	return 0;
 }
 

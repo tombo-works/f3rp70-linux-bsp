@@ -79,7 +79,6 @@ int __f3rp70_phy_dump_io_ensure_device(const struct f3rp70_phy_dump_env *env,
 				       char *errbuf, size_t errbuf_size)
 {
 	struct stat st;
-	char mod_path[PATH_MAX];
 
 	/* If device node is already present (e.g. boot-loaded in Nerves), use it directly. */
 	if (stat(env->dev_path, &st) == 0 && S_ISCHR(st.st_mode)) {
@@ -94,13 +93,16 @@ int __f3rp70_phy_dump_io_ensure_device(const struct f3rp70_phy_dump_env *env,
 
 	if (!__f3rp70_phy_dump_sysfs_module_loaded(env)) {
 		if (f3rp70_phy_dump_io_run_modprobe(errbuf, errbuf_size)) {
-			snprintf(mod_path, sizeof(mod_path), "%s/%s/updates/%s",
-				 env->module_root, kernel_release,
-				 F3RP70_PHY_DUMP_MODULE_FILE);
-			if (stat(mod_path, &st) != 0 || !S_ISREG(st.st_mode))
+			if (!__f3rp70_phy_dump_sysfs_module_file_exists(env, kernel_release)) {
+				char mod_err[256];
+
+				snprintf(mod_err, sizeof(mod_err), "%s", errbuf);
 				snprintf(errbuf, errbuf_size,
-					 "device %s absent and modprobe failed (missing %s)",
-					 env->dev_path, mod_path);
+					 "device %s absent and %s (module file missing under %s/%s)",
+					 env->dev_path, mod_err,
+					 env->module_root ? env->module_root : "",
+					 kernel_release ? kernel_release : "");
+			}
 			return -ENOENT;
 		}
 	}

@@ -118,6 +118,32 @@ static bool f3rp70_m3io_irq_any_active(const struct f3rp70_m3io *io)
 	return false;
 }
 
+static bool f3rp70_m3io_irq_should_enable(const struct f3rp70_m3io *io)
+{
+	return f3rp70_m3io_irq_any_active(io) || io->monitor_extr;
+}
+
+void __f3rp70_m3io_irq_subunit_work(struct work_struct *work)
+{
+	struct f3rp70_m3io *io = container_of(work, struct f3rp70_m3io,
+					      subunit_work);
+	unsigned int mask = (unsigned int)atomic_xchg(&io->pending_subunit_mask, 0);
+	unsigned int unit;
+
+	for (unit = 1U; unit < F3RP70_BUS_UNITS; unit++) {
+		bool changed = false;
+		int ret;
+
+		if (!(mask & BIT(unit)))
+			continue;
+		ret = f3rp70_bus_subunit_scan(io->bus, unit, &changed);
+		if (ret && ret != -ENODEV)
+			dev_warn_ratelimited(io->dev,
+					     "subunit scan failed u%u: %d\n",
+					     unit, ret);
+	}
+}
+
 static int f3rp70_m3io_irq_compute_mask(enum f3rp70_m3io_reg_action action,
 					const struct m3io_notify_irq *req,
 					const struct f3rp70_m3io_slot_state *st,
@@ -275,12 +301,14 @@ int __f3rp70_m3io_irq_configure(struct f3rp70_m3io *io,
 	st->qid = next_qid;
 	f3rp70_m3io_irq_project_slot(io, req->unit, req->slot);
 
-	if (f3rp70_m3io_irq_any_active(io) && !io->irq_enabled &&
-	    !io->removing && io->irq >= 0) {
-		io->unexpected_irqs = 0;
-		io->irq_enabled = true;
-		enable_irq(io->irq);
-	} else if (!f3rp70_m3io_irq_any_active(io)) {
+	if (active_after) {
+		if (!io->irq_enabled && !io->removing && io->irq >= 0) {
+			io->unexpected_irqs = 0;
+			io->stray_lr_irqs = 0;
+			io->irq_enabled = true;
+			enable_irq(io->irq);
+		}
+	} else if (!f3rp70_m3io_irq_should_enable(io)) {
 		__f3rp70_m3io_irq_mask_line_locked(io);
 	}
 	return 0;
@@ -503,7 +531,61 @@ irqreturn_t __f3rp70_m3io_irq_thread(int irq, void *context)
 	}
 
 	if (handled) {
+		io->stray_lr_irqs = 0;
+	} else if (sys.self_slot == F3RP70_BUS_PRIMARY_CPUNO) {
+		unsigned int unit_mask = 0;
+		int probe_ret = f3rp70_bus_io_probe_stray_lr(io->bus,
+							     &unit_mask);
+
+		if (probe_ret < 0) {
+			io->errcnt_bus++;
+			f3rp70_m3io_irq_assert_err_led(io);
+			f3rp70_m3io_irq_log_bus_error(io, 0, 0, "probe_lr",
+						      probe_ret);
+			__f3rp70_m3io_irq_mask_line_locked(io);
+			goto unlock;
+		}
+		if (probe_ret > 0) {
+			ktime_t now = ktime_get();
+
+			handled = true;
+			if (unit_mask) {
+				if (io->sram_subunit_logs <
+				    F3RP70_M3IO_SRAM_LOG_LIMIT &&
+				    f3rp70_m3io_irq_sram_log("[SYSTEM] a subunit system is detected"))
+					io->sram_subunit_logs++;
+				atomic_or((int)unit_mask,
+					  &io->pending_subunit_mask);
+				if (!io->removing)
+					schedule_work(&io->subunit_work);
+			}
+			/*
+			 * Reset stray-LR counter after a quiet interval so
+			 * normal cumulative subunit power-cycles never trip
+			 * the RT IRQ storm guard, while rapid bursts still do.
+			 */
+			if (io->stray_lr_irqs &&
+			    ktime_after(now,
+					ktime_add_ms(io->stray_lr_last_time,
+						     F3RP70_M3IO_STRAY_LR_QUIET_MS)))
+				io->stray_lr_irqs = 0;
+			io->stray_lr_last_time = now;
+			if (++io->stray_lr_irqs >
+			    F3RP70_M3IO_UNEXPECTED_IRQ_LIMIT) {
+				__f3rp70_m3io_irq_mask_line_locked(io);
+				f3rp70_m3io_irq_assert_err_led(io);
+				if (!io->unexpected_logged &&
+				    f3rp70_m3io_irq_sram_log("[SYSTEM] unexpected I/O interrupt is detected"))
+					io->unexpected_logged = true;
+			}
+		}
+	}
+
+	if (handled) {
 		io->unexpected_irqs = 0;
+		/* Legacy 4.14 @01o: LR control transfer dummy read on handled IRQ. */
+		if (io->has_extr)
+			f3rp70_bus_io_lr_dummy_read(io->bus);
 	} else {
 		/* Silence any stray unregistered slot source and bound storms. */
 		for (i = 0; i < F3RP70_BUS_MOD_COUNT; i++) {
@@ -563,4 +645,5 @@ void __f3rp70_m3io_irq_stop(struct f3rp70_m3io *io)
 	mutex_unlock(&io->lock);
 	if (io->irq >= 0)
 		synchronize_irq(io->irq);
+	cancel_work_sync(&io->subunit_work);
 }
