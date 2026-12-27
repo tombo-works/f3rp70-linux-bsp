@@ -2,7 +2,7 @@
 
 English | [日本語](libm3-compatibility.ja.md)
 
-The 12 resident kernel drivers in `f3rp70-linux-bsp` preserve `/dev/m3*` character device and `ioctl` ABI compatibility with the Yokogawa F3RP70 userspace library (`libm3.so.1`).
+The 12 resident kernel drivers in `f3rp70-linux-bsp` preserve `/dev/m3*` character device and `ioctl` ABI compatibility with the Yokogawa F3RP70 userspace library (`libm3.so.1`, all 127 public C APIs across 8 devices) as well as direct ioctls used by standard Yokogawa utilities—providing kernel-level FA-M3 backplane feature parity with Yokogawa's official Linux 4.14 distribution (except the side PCI host for `F3UM` utility modules, which is not yet supported due to lack of verification hardware).
 
 > **Note:** Proprietary Yokogawa userspace libraries, headers, and daemons (such as `libm3.so.1.0.2`, `libert3dgc.so`, or `ert3dgsd`) are **not** included in this BSP. Users who own a licensed F3RP70 environment must supply their own binaries separately.
 

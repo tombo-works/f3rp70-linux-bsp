@@ -5,9 +5,9 @@
 
 [English](README.md) | 日本語
 
-横河電機製 **e-RT3 F3RP70-2L** 産業用 PLC CPU モジュール（Xilinx Zynq-7000 Dual 32-bit ARM Cortex-A9 @ 866 MHz, VFPv3-D32 / NEON）向けのオープンソース **[CIP Linux](https://www.cip-project.org/) 6.12 LTS 公開 BSP**（Board Support Package）です。
+横河電機 **e-RT3 F3RP70-2L** 汎用OS対応CPUモジュール（[横河電機 汎用OS対応CPUモジュール製品ページ](https://www.yokogawa.co.jp/solutions/products-and-services/control/control-devices/real-time-os-controller/rtos-cpu/rtos-osfree-cpu/)、Xilinx Zynq-7000 Dual 32-bit ARM Cortex-A9 @ 866 MHz, VFPv3-D32 / NEON）向けのオープンソース **[CIP Linux](https://www.cip-project.org/) 6.12 LTS 公開 BSP**（Board Support Package）です。
 
-複数の上位 OS プロジェクトへ共通のカーネルドライバ・Device Tree・必須 Linux 6.12 パッチ・カーネル設定フラグメントを供給する配布専用リポジトリです：
+横河電機公式 Linux 4.14（Ubuntu 向け）が対応する FA-M3 バックプレーン関連のカーネル機能（全 8 `/dev/m3*` デバイス・`libm3.so` 全 127 C API・デジタル/アナログ I/O・高速 DMA/DPRAM・マルチ CPU 連携・M コマンドサーバ・FL-net・増設ユニット・RAS/WDT・バッテリバックアップ SRAM/RTC 等）と同等水準の機能を実装しており、複数の上位 OS プロジェクトへ共通のカーネルドライバ・Device Tree・必須 Linux 6.12 パッチ・カーネル設定フラグメントを供給します：
 
 - **[`nerves_system_f3rp70`](https://github.com/tombo-works/nerves_system_f3rp70)**: Nerves 2 / Elixir システム（常駐 12 ドライバ組込 `=y`・A/B OTA・Y2038 対応）。
 - **[`f3rp70-debian`](https://github.com/tombo-works/f3rp70-debian)**: Debian 13（`trixie` / `armhf`・`t64`）評価・リファレンス SD イメージビルダー（in-tree モジュール `=m`・OverlayFS RO 保護）。
@@ -87,6 +87,7 @@ make ARCH=arm CROSS_COMPILE=arm-linux-gnueabihf- olddefconfig
 - **非 RT 検証範囲**: 非 RT（`RT OFF`）構成は独立クロスビルド（`=y` / `=m`、`W=1 -Werror` 警告 0）で確認済みですが、実機起動検証は `PREEMPT_RT` ON 版で実施しています。
 - **工場出荷 QSPI NOR 保護と MTD マップ**: **工場出荷 QSPI NOR フラッシュを絶対に消去・書込みしないでください**。非公開の工場出荷 `BOOT.BIN`（FSBL・FPGA ビットストリーム・工場 U-Boot）および個体 MAC/機種名領域が格納されており、破損すると本体が起動不能になります。`zynq-f3rp70.dts` では末尾 64 KiB のみを `/dev/mtd2`（`reserved`・読取専用）として露出し、`CONFIG_MTD_SPI_NOR_SWP_KEEP=y` と `CONFIG_MTD_PARTITIONED_MASTER=n` により先頭 `BOOT.BIN` 領域を非露出に保っています（`/dev/mtd0`＝256 MiB 並列 NOR `user`、`/dev/mtd1`＝7.5 MiB バッテリバックアップ ユーザー SRAM `user sram`）。
 - **SD カード**: 工場出荷 QSPI U-Boot は一切改変しません。長期安定運用のため、microSD 変換アダプタを避けフルサイズ SD カードの使用を推奨します。
+- **側面 PCI コネクタ（`F3UM` 系ユーティリティモジュール向け PCI ホスト）**: 対応意思はありますが、検証用モジュールを入手できていないため現時点では未対応です。対応開発に向けたモジュールの貸与等にご協力いただける場合は、[GitHub Issues](https://github.com/tombo-works/f3rp70-linux-bsp/issues) 等よりご連絡いただけると大変ありがたいです。
 - **内部バス専用**: F3RP70-2L にはユーザー向け外部 GPIO / I2C / SPI ピンヘッダはありません（外部 I/O には `/dev/m3io` 経由の FA-M3 モジュールを使用してください。`/dev/i2c-1` への意図しない書込みを避けてください。`SPI0` / `spi1.0` は既定で未バインドです）。
 
 ## プロプライエタリバイナリ非同梱

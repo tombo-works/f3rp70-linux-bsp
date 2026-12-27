@@ -5,9 +5,9 @@
 
 English | [日本語](README.ja.md)
 
-Open-source **[CIP Linux](https://www.cip-project.org/) 6.12 LTS Board Support Package (BSP)** for the **Yokogawa e-RT3 F3RP70-2L** industrial PLC CPU module (Xilinx Zynq-7000 Dual 32-bit ARM Cortex-A9 @ 866 MHz, VFPv3-D32 / NEON).
+Open-source **[CIP Linux](https://www.cip-project.org/) 6.12 LTS Board Support Package (BSP)** for the **Yokogawa e-RT3 F3RP70-2L** general-purpose OS-compatible CPU module ([Yokogawa e-RT3 CPU module page](https://www.yokogawa.com/solutions/products-and-services/control/control-devices/real-time-os-based-machine-controllers/ert3-products/ert3-products-cpu/), Xilinx Zynq-7000 Dual 32-bit ARM Cortex-A9 @ 866 MHz, VFPv3-D32 / NEON).
 
-This distribution repository supplies shared kernel drivers, Device Tree sources, mandatory Linux 6.12 patches, and kernel configuration fragments to upper OS projects:
+This BSP implements kernel driver functionality equivalent to Yokogawa's official Linux 4.14 (Ubuntu) distribution for FA-M3 backplane modules—covering all 8 `/dev/m3*` devices (`libm3.so` full 127 C APIs), digital/analog I/O, high-speed DMA/DPRAM, multi-CPU communication, M-command server, FL-net, expansion subunits, RAS/WDT, and battery-backed SRAM/RTC—and supplies shared kernel drivers, Device Tree sources, mandatory Linux 6.12 patches, and kernel configuration fragments to upper OS projects:
 
 - **[`nerves_system_f3rp70`](https://github.com/tombo-works/nerves_system_f3rp70)**: Nerves 2 / Elixir system (monolithic `=y` built-in drivers, A/B OTA, Y2038 ready).
 - **[`f3rp70-debian`](https://github.com/tombo-works/f3rp70-debian)**: Debian 13 (`trixie`, `armhf` / `t64`) evaluation and reference SD image builder (in-tree `=m` loadable modules, OverlayFS read-only protection).
@@ -87,6 +87,7 @@ For standalone cross-build verification, porting checklists (`multi_v7_defconfig
 - **Non-RT verification scope**: Non-RT (`RT OFF`) configurations are verified via standalone cross-compilation (`=y` and `=m`, `W=1 -Werror` clean); hardware boot verification has been performed with `PREEMPT_RT` enabled.
 - **Factory QSPI NOR protection & MTD map**: **Never erase or write to the factory QSPI NOR flash**—it holds the non-redistributable factory `BOOT.BIN` (FSBL, FPGA bitstream, and U-Boot) and board MAC/model data, and corrupting it can brick the module. In `zynq-f3rp70.dts`, only the trailing 64 KiB is exposed read-only as `/dev/mtd2` (`reserved`, with `CONFIG_MTD_SPI_NOR_SWP_KEEP=y` and `CONFIG_MTD_PARTITIONED_MASTER=n` keeping the `BOOT.BIN` region unexposed); `/dev/mtd0` is the 256 MiB parallel NOR (`user`), and `/dev/mtd1` is the 7.5 MiB battery-backed user SRAM (`user sram`).
 - **SD cards**: Factory QSPI U-Boot is never modified. Use full-size SD cards (avoid microSD-to-SD adapters) for reliable long-term operation.
+- **Side PCI connector (PCI host for `F3UM` utility modules)**: Not yet supported. We intend to support it, but do not currently have access to a physical `F3UM` module for hardware verification; hardware loans or testing collaboration via [GitHub Issues](https://github.com/tombo-works/f3rp70-linux-bsp/issues) are warmly welcome.
 - **Internal buses only**: F3RP70-2L exposes no external user GPIO, I2C, or SPI pin headers (use FA-M3 I/O modules via `/dev/m3io`; avoid unintended writes to `/dev/i2c-1`; `SPI0` / `spi1.0` is unbound by default).
 
 ## Proprietary Binaries

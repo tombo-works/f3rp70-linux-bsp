@@ -53,6 +53,7 @@ The 13 kernel drivers provided by `f3rp70-linux-bsp` consist of **12 resident dr
 ## Mandatory Kernel Patches (`patches/6.12/`)
 
 1. `0001-net-phy-micrel-use-8ms-flp-on-f3rp70.patch`:
-   - Configures the KSZ9031RNX Fast Link Pulse (FLP) burst timing to 8 ms on F3RP70 hardware to prevent post-warm-reboot link-up packet loss.
+   - **Why this patch is needed**: Upstream Linux (`drivers/net/phy/micrel.c`, `ksz9031_center_flp_timing()`) changes the KSZ9031RNX Fast Link Pulse (FLP) burst timing from the device default **8 ms** to **16 ms** (MMD 0 reg 4/3 = `0x0006`/`0x1A80`) per Microchip Errata DS80000692D Item 5. On F3RP70-2L hardware, however, the upstream 16 ms setting caused intermittent silent traffic loss after warm reboots (link up at 1 Gbps Full, zero RX packets / ARP failure) on both `eth0` and `eth1`. Setting the FLP timing back to the PHY's default **8 ms** (`0x0003`/`0x4000`) eliminated the issue across 30/30 consecutive warm reboots per interface in the same test setup.
+   - **Trade-off & troubleshooting**: This is an F3RP70-specific practical policy rather than a general override of Microchip's erratum guidance. As noted in DS80000692D Item 5, 8 ms FLP timing can cause auto-negotiation delays or link failures with certain link-partner switches; if you encounter link-negotiation trouble with a specific switch, this patch is the first place to isolate and test.
 2. `0002-ipc-add-f3rp70-kernel-buffer-send.patch`:
    - Adds the dedicated non-blocking (`IPC_NOWAIT`) helper `f3rp70_do_msgsnd()` to deliver interrupt notifications from kernel buffers into user-specified SysV message queues (`m3io`, `m3cpu`, `m3ras`) without modifying existing upstream IPC functions.
