@@ -18,10 +18,10 @@
 kernel_image=zImage
 devicetree_image=zynq-f3rp70.dtb
 bootdelay=2
-bootargs=console=ttyPS0,115200 root=/dev/mmcblk0p2 rw rootwait vmalloc=512M f3rp70_rtc.allow_set_time=1
-autoboot=fatload mmc 0:1 0x04000000 ${kernel_image} && fatload mmc 0:1 0x08000000 ${devicetree_image} && bootz 0x04000000 - 0x08000000
+go_boot=setenv bootargs "console=ttyPS0,115200 root=/dev/mmcblk${bootenv_drv}p2 rw rootwait vmalloc=512M f3rp70_rtc.allow_set_time=1" && bootz 0x04000000 - 0x08000000
+autoboot=fatload mmc ${bootenv_drv}:1 0x04000000 ${kernel_image} && fatload mmc ${bootenv_drv}:1 0x08000000 ${devicetree_image} && run go_boot
 
 # --- Example 2: initramfs RAM boot (replace <HEX_SIZE> with rootfs byte size) ---
 # bootdelay=2
 # bootargs=earlycon console=ttyPS0,115200 rdinit=/sbin/init vmalloc=512M f3rp70_rtc.allow_set_time=1
-# autoboot=fatload mmc 0:1 0x04000000 zImage && fatload mmc 0:1 0x08000000 zynq-f3rp70.dtb && fatload mmc 0:1 0x09000000 rootfs.cpio.gz && bootz 0x04000000 0x09000000:<HEX_SIZE> 0x08000000
+# autoboot=fatload mmc ${bootenv_drv}:1 0x04000000 zImage && fatload mmc ${bootenv_drv}:1 0x08000000 zynq-f3rp70.dtb && fatload mmc ${bootenv_drv}:1 0x09000000 rootfs.cpio.gz && bootz 0x04000000 0x09000000:<HEX_SIZE> 0x08000000

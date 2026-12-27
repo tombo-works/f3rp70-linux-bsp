@@ -14,7 +14,7 @@ This project adheres to [Semantic Versioning](https://semver.org/).
   - `f3rp70-m3dev`: chunk large `INTNL_REL_B` user transfers in 64 KiB steps with upfront bounds and `access_ok()` checks.
   - `f3rp70-m3mcom` / `f3rp70-m3flnet`: invalidate and rebuild tables across bus rebinds, suppress empty `SPWRREQ` pulses, and preserve primary `-DMA_ERROR` status.
 - Fix `f3rp70-phy-dump` CLI undefined behavior (`vsnprintf(NULL + 0)`), add in-tree module path detection and `.`/`..` argument rejection, and check `of_device_is_available()` in the driver.
-- Tighten `CONFIG_F3RP70_SYSHW` / `CONFIG_F3RP70_M3SYSCTL` Kconfig dependencies, harden `.github/workflows/ci.yaml` (`concurrency`, `timeout-minutes: 15`, `workflow_dispatch`), and update bilingual documentation (`docs/for-developers`, `docs/architecture`, `docs/libm3-compatibility`).
+- Tighten `CONFIG_F3RP70_SYSHW` / `CONFIG_F3RP70_M3SYSCTL` Kconfig dependencies, add `# CONFIG_SUSPEND is not set` to `configs/f3rp70-base.fragment` so minimal Zynq configs keep `CONFIG_PM` disabled, make `scripts/apply-to-kernel.sh` preserve `drivers/Kconfig` permissions cleanly on re-runs, update `boot/uEnv.txt.example` to use `${bootenv_drv}`, harden `.github/workflows/ci.yaml` (`concurrency`, `timeout-minutes: 15`, `workflow_dispatch`, `SYNCED_FROM` integrity checks), and update bilingual documentation (`README`, `docs/for-developers`, `docs/architecture`, `docs/libm3-compatibility`).
 
 ## v0.1.0-rc.2
 
