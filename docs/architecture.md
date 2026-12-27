@@ -13,7 +13,7 @@ The 13 kernel drivers provided by `f3rp70-linux-bsp` consist of **12 resident dr
 | `CONFIG_F3RP70_SYSHW` | `f3rp70-syshw` | Front-panel LEDs (MMIO), rotary/mode switches (GPIO), board hardware status registers |
 | `CONFIG_F3RP70_SRAM` | `f3rp70-sram` | Exclusive owner of 8 MiB battery-backed SRAM (7.5 MiB user MTD, system area, 256 KiB log ring) |
 | `CONFIG_F3RP70_RTC` | `f3rp70-rtc` | PL-bridged battery-backed RTC (1970–2069 UTC, 64-bit `time64_t`) |
-| `CONFIG_F3RP70_BUS` | `f3rp70-bus` | PL/M3 backplane bus, IODMAC, IRQ routing, multi-CPU shared memory, optical expansion subunit (`F3LR01-0N`) scan/hot-add, child platform device registration |
+| `CONFIG_F3RP70_BUS` | `f3rp70-bus` | PL/M3 backplane bus, IODMAC, IRQ routing, multi-CPU shared memory, subunit scan/hot-add, child platform device registration |
 
 > **Level 1 Kconfig prerequisites**: `CONFIG_F3RP70_SRAM` requires `OF && HAS_IOMEM && MTD && !MTD_PARTITIONED_MASTER`, and `CONFIG_F3RP70_RTC` requires `OF && HAS_IOMEM && RTC_CLASS && !RTC_INTF_DEV_UIE_EMUL` (both disabled in `configs/f3rp70-base.fragment`).
 

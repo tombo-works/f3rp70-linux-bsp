@@ -2,7 +2,7 @@
 
 [English](libm3-compatibility.md) | 日本語
 
-`f3rp70-linux-bsp` の常駐 12 カーネルドライバは、横河電機 F3RP70 向けユーザー空間ライブラリ（`libm3.so.1`、全 8 デバイス・全 127 公開 C API）および標準ユーティリティの直接 `ioctl` に対する `/dev/m3*` キャラクターデバイス・ABI 互換を維持しており、横河公式 Linux 4.14 の FA-M3 バックプレーン向けカーネル機能と同等水準の機能を実装しています（側面 PCI コネクタの `F3UM` ユーティリティモジュール向け PCI ホストのみ検証機材未入手のため未対応）。
+`f3rp70-linux-bsp` の常駐 12 カーネルドライバは、横河電機 F3RP70 向けユーザー空間ライブラリ（`libm3.so.1`、全 8 デバイス・全 127 公開 C API）および標準ユーティリティの直接 `ioctl` に対する `/dev/m3*` キャラクターデバイス・ABI 互換を維持しており、横河公式 Linux 4.14 の FA-M3 バックプレーン向けカーネル機能と同等水準の機能を実装しています（側面 PCI コネクタの [F3UM13-2N](https://www.yokogawa.co.jp/solutions/products-and-services/control/control-devices/real-time-os-controller/rtos-utility/rtos-multichannel-rs/) 多チャネル RS 通信モジュール向け PCI ホストのみ検証機材未入手のため未対応）。
 
 > **注意**: 横河電機のプロプライエタリなユーザー空間ライブラリ・ヘッダ・デーモン（`libm3.so.1.0.2`、`libert3dgc.so`、`ert3dgsd` 等）は本 BSP に **一切含まれません**。正規の F3RP70 環境を所有するユーザー自身が別途配置して利用する前提です。
 
@@ -27,7 +27,6 @@
 - **サブシステム独自 errno の維持**: 既存ユーザー空間分岐および診断ログ互換のため、サブシステム別の独自負値 errno（157〜460 帯）を汎用 errno へ丸めず維持します。
 - **SysV IPC 経由の割込み通知**: `m3io` / `m3cpu` / `m3ras` の割込み通知は、ユーザー空間が指定した SysV メッセージキュー ID へカーネル内ヘルパ `f3rp70_do_msgsnd()` 経由で送信されます（`CONFIG_SYSVIPC=y` 必須）。
 - **8 MiB SRAM 領域分割**: `f3rp70-sram` が 8 MiB バッテリバックアップ SRAM を一元所有し、ユーザ MTD（7.5 MiB）・システム領域・永続ログリング（256 KiB、`/proc/m3log`）を排他管理します。
-- **光増設サブユニット対応（`F3LR01-0N`）**: 起動時接続および増設側電源後入れ時のホットアド動的スロット登録（ユニット 1〜7）・他 CPU への `COD_SUBU` 通知・`m3mcom` テーブル自動再構築・SRAM ログ記録・`M3RAS_LR_CHK` 断線/異常診断に対応しています。
 - **Y2038 / 64-bit `time_t` 互換性**: 静的 ABI 監査により、`libm3.so.1.0.2` は `time_t` / `timespec` / `timeval` / `stat` 依存シンボルを一切持たないことが確認されており、2038 年以降も 64-bit `time_t` アプリから無改変でリンク・実行できます。詳細は [docs/y2038.ja.md](y2038.ja.md) を参照してください。
 
 ## カーネルおよび初期化順序の要件

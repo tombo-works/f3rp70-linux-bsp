@@ -2,7 +2,7 @@
 
 English | [日本語](libm3-compatibility.ja.md)
 
-The 12 resident kernel drivers in `f3rp70-linux-bsp` preserve `/dev/m3*` character device and `ioctl` ABI compatibility with the Yokogawa F3RP70 userspace library (`libm3.so.1`, all 127 public C APIs across 8 devices) as well as direct ioctls used by standard Yokogawa utilities—providing kernel-level FA-M3 backplane feature parity with Yokogawa's official Linux 4.14 distribution (except the side PCI host for `F3UM` utility modules, which is not yet supported due to lack of verification hardware).
+The 12 resident kernel drivers in `f3rp70-linux-bsp` preserve `/dev/m3*` character device and `ioctl` ABI compatibility with the Yokogawa F3RP70 userspace library (`libm3.so.1`, all 127 public C APIs across 8 devices) as well as direct ioctls used by standard Yokogawa utilities—providing kernel-level FA-M3 backplane feature parity with Yokogawa's official Linux 4.14 distribution (except the side PCI host for the `F3UM13-2N` 8-port RS-232C utility module, which is not yet supported due to lack of verification hardware).
 
 > **Note:** Proprietary Yokogawa userspace libraries, headers, and daemons (such as `libm3.so.1.0.2`, `libert3dgc.so`, or `ert3dgsd`) are **not** included in this BSP. Users who own a licensed F3RP70 environment must supply their own binaries separately.
 
@@ -27,7 +27,6 @@ On `udev`-based systems, install [userspace/udev/99-f3rp70.rules](../userspace/u
 - **Subsystem-specific errno preservation**: Negative custom error codes (157–460 range) expected by existing userspace branches and diagnostics are preserved rather than collapsed into generic errno values.
 - **Interrupt notification via SysV IPC**: `m3io`, `m3cpu`, and `m3ras` deliver interrupt events to user-supplied SysV message queues through the kernel helper `f3rp70_do_msgsnd()` (`CONFIG_SYSVIPC=y` is mandatory).
 - **8 MiB SRAM partitioning**: `f3rp70-sram` exclusively owns the 8 MiB battery-backed SRAM and arbitrates the 7.5 MiB user MTD, system region, and 256 KiB persistent log ring (`/proc/m3log`).
-- **Optical expansion subunit support (`F3LR01-0N`)**: Supports optical expansion Units 1–7 both at boot and on delayed subunit power-on (hot-add dynamic slot registration, `COD_SUBU` peer CPU notification, `m3mcom` table rebuild, SRAM event logging, and `M3RAS_LR_CHK` link/disconnection checks).
 - **Y2038 / 64-bit `time_t` compatibility**: Static ABI audit confirmed that `libm3.so.1.0.2` has zero `time_t` / `timespec` / `timeval` / `stat` dependencies, allowing unmodified `libm3.so.1.0.2` to link and run from 64-bit `time_t` applications past 2038. See [docs/y2038.md](y2038.md).
 
 ## Kernel & Initialization Requirements

@@ -87,7 +87,7 @@ make ARCH=arm CROSS_COMPILE=arm-linux-gnueabihf- olddefconfig
 - **非 RT 検証範囲**: 非 RT（`RT OFF`）構成は独立クロスビルド（`=y` / `=m`、`W=1 -Werror` 警告 0）で確認済みですが、実機起動検証は `PREEMPT_RT` ON 版で実施しています。
 - **工場出荷 QSPI NOR 保護と MTD マップ**: **工場出荷 QSPI NOR フラッシュを絶対に消去・書込みしないでください**。非公開の工場出荷 `BOOT.BIN`（FSBL・FPGA ビットストリーム・工場 U-Boot）および個体 MAC/機種名領域が格納されており、破損すると本体が起動不能になります。`zynq-f3rp70.dts` では末尾 64 KiB のみを `/dev/mtd2`（`reserved`・読取専用）として露出し、`CONFIG_MTD_SPI_NOR_SWP_KEEP=y` と `CONFIG_MTD_PARTITIONED_MASTER=n` により先頭 `BOOT.BIN` 領域を非露出に保っています（`/dev/mtd0`＝256 MiB 並列 NOR `user`、`/dev/mtd1`＝7.5 MiB バッテリバックアップ ユーザー SRAM `user sram`）。
 - **SD カード**: 工場出荷 QSPI U-Boot は一切改変しません。長期安定運用のため、microSD 変換アダプタを避けフルサイズ SD カードの使用を推奨します。
-- **側面 PCI コネクタ（`F3UM` 系ユーティリティモジュール向け PCI ホスト）**: 対応意思はありますが、検証用モジュールを入手できていないため現時点では未対応です。対応開発に向けたモジュールの貸与等にご協力いただける場合は、[GitHub Issues](https://github.com/tombo-works/f3rp70-linux-bsp/issues) 等よりご連絡いただけると大変ありがたいです。
+- **側面 PCI コネクタ（[F3UM13-2N](https://www.yokogawa.co.jp/solutions/products-and-services/control/control-devices/real-time-os-controller/rtos-utility/rtos-multichannel-rs/) 多チャネル RS 通信モジュール向け PCI ホスト）**: 対応意思はありますが、検証用モジュールを入手できていないため現時点では未対応です。対応開発に向けたモジュールの貸与等にご協力いただける場合は、[GitHub Issues](https://github.com/tombo-works/f3rp70-linux-bsp/issues) 等よりご連絡いただけると大変ありがたいです。
 - **内部バス専用**: F3RP70-2L にはユーザー向け外部 GPIO / I2C / SPI ピンヘッダはありません（外部 I/O には `/dev/m3io` 経由の FA-M3 モジュールを使用してください。`/dev/i2c-1` への意図しない書込みを避けてください。`SPI0` / `spi1.0` は既定で未バインドです）。
 
 ## プロプライエタリバイナリ非同梱
