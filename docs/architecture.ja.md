@@ -15,7 +15,7 @@
 | `CONFIG_F3RP70_RTC` | `f3rp70-rtc` | PL ブリッジ経由バッテリバックアップ RTC（1970〜2069 年 UTC、64-bit `time64_t` 対応） |
 | `CONFIG_F3RP70_BUS` | `f3rp70-bus` | PL/M3 バックプレーンバス・IODMAC・IRQ ルーティング・マルチ CPU 共有メモリ・サブユニット検出/ホットアド・子 `platform_device` 登録 |
 
-> **Level 1 Kconfig 前提条件**: `CONFIG_F3RP70_SRAM` は `OF && HAS_IOMEM && MTD && !MTD_PARTITIONED_MASTER`、`CONFIG_F3RP70_RTC` は `OF && HAS_IOMEM && RTC_CLASS && !RTC_INTF_DEV_UIE_EMUL` を必須とします（いずれも `configs/f3rp70-base.fragment` で無効化済み）。
+> **Level 1 Kconfig 前提条件**: `CONFIG_F3RP70_SRAM` は `OF && HAS_IOMEM && MTD && !MTD_PARTITIONED_MASTER`、`CONFIG_F3RP70_RTC` は `OF && HAS_IOMEM && RTC_CLASS && !RTC_INTF_DEV_UIE_EMUL` を必須とします（`MTD_PARTITIONED_MASTER`・`RTC_INTF_DEV_UIE_EMUL` はいずれも `configs/f3rp70-base.fragment` で無効化済み）。
 
 ### Level 2: コア M3 サブシステム層（6 ドライバ）
 
@@ -45,7 +45,7 @@
 
 - **Level 1**: 全 4 ドライバが `module_platform_driver`（Device Tree probe、相互独立）。
 - **Level 2**:
-  - `m3sysctl` / `m3io` / `m3cpu` / `m3ras` は `module_platform_driver` と `-EPROBE_DEFER`＋`device_link_add()` により必要な Level 1 ドライバの準備完了を待機。
+  - `m3sysctl` / `m3io` / `m3cpu` / `m3ras` は親（`f3rp70-syshw` または `f3rp70-bus`）が登録する子 `platform_device` にバインドし、追加の Level 1 依存先は `-EPROBE_DEFER`＋`device_link_add()` で準備完了を待機。
   - `m3wdt` は `f3rp70-bus` 親 probe 後に登録される子 `platform_device` により順序を保証。
   - `m3dev` はモジュール（`#ifdef MODULE`）時は `module_init`、組込（`=y`）時は `late_initcall` を使用。
 - **Level 3**: `m3mcom` / `m3flnet` はモジュール（`#ifdef MODULE`）時は `module_init`、組込（`=y`）時は `late_initcall_sync` を使用。

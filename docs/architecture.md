@@ -15,7 +15,7 @@ The 13 kernel drivers provided by `f3rp70-linux-bsp` consist of **12 resident dr
 | `CONFIG_F3RP70_RTC` | `f3rp70-rtc` | PL-bridged battery-backed RTC (1970–2069 UTC, 64-bit `time64_t`) |
 | `CONFIG_F3RP70_BUS` | `f3rp70-bus` | PL/M3 backplane bus, IODMAC, IRQ routing, multi-CPU shared memory, subunit scan/hot-add, child platform device registration |
 
-> **Level 1 Kconfig prerequisites**: `CONFIG_F3RP70_SRAM` requires `OF && HAS_IOMEM && MTD && !MTD_PARTITIONED_MASTER`, and `CONFIG_F3RP70_RTC` requires `OF && HAS_IOMEM && RTC_CLASS && !RTC_INTF_DEV_UIE_EMUL` (both disabled in `configs/f3rp70-base.fragment`).
+> **Level 1 Kconfig prerequisites**: `CONFIG_F3RP70_SRAM` requires `OF && HAS_IOMEM && MTD && !MTD_PARTITIONED_MASTER`, and `CONFIG_F3RP70_RTC` requires `OF && HAS_IOMEM && RTC_CLASS && !RTC_INTF_DEV_UIE_EMUL` (`MTD_PARTITIONED_MASTER` and `RTC_INTF_DEV_UIE_EMUL` are both disabled in `configs/f3rp70-base.fragment`).
 
 ### Level 2: Core M3 Subsystem (6 drivers)
 
@@ -45,7 +45,7 @@ The 13 kernel drivers provided by `f3rp70-linux-bsp` consist of **12 resident dr
 
 - **Level 1**: All 4 drivers use `module_platform_driver` (Device Tree probe, mutually independent).
 - **Level 2**:
-  - `m3sysctl`, `m3io`, `m3cpu`, and `m3ras` use `module_platform_driver` with `-EPROBE_DEFER` and `device_link_add()` to wait until required Level 1 providers are ready.
+  - `m3sysctl`, `m3io`, `m3cpu`, and `m3ras` bind to child `platform_device` instances registered by their Level 1 parent (`f3rp70-syshw` or `f3rp70-bus`) and wait for additional Level 1 providers via `-EPROBE_DEFER` and `device_link_add()`.
   - `m3wdt` is instantiated as a child `platform_device` registered by `f3rp70-bus` during parent probe.
   - `m3dev` uses `module_init` when built as a module (`#ifdef MODULE`) and `late_initcall` when built into the kernel (`=y`).
 - **Level 3**: `m3mcom` and `m3flnet` use `module_init` when built as modules (`#ifdef MODULE`) and `late_initcall_sync` when built into the kernel (`=y`).

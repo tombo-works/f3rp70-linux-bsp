@@ -21,7 +21,7 @@ Run the following steps from the `f3rp70-linux-bsp` repository root to build and
 git clone --branch v6.12.111-cip32 --depth 1 \
     https://git.kernel.org/pub/scm/linux/kernel/git/cip/linux-cip.git linux-src
 
-# 2. (Optional, RT ON) Download and verify patch-6.12.111-rt21.patch.xz, then apply
+# 2. (RT ON; skip this step and ../configs/f3rp70-rt.fragment below for non-RT builds) Download, verify, and apply patch-6.12.111-rt21.patch.xz
 curl -LO https://cdn.kernel.org/pub/linux/kernel/projects/rt/6.12/older/patch-6.12.111-rt21.patch.xz
 sha256sum -c patches/6.12/rt-6.12.111-rt21.sha256
 xzcat patch-6.12.111-rt21.patch.xz | patch -d linux-src -p1 --fuzz=0
@@ -29,7 +29,7 @@ xzcat patch-6.12.111-rt21.patch.xz | patch -d linux-src -p1 --fuzz=0
 # 3. Apply F3RP70 BSP patches, board DTS, and in-tree drivers/f3rp70
 ./scripts/apply-to-kernel.sh linux-src
 
-# 4. Create a Zynq-only base .config, merge BSP fragments (add ../configs/f3rp70-rt.fragment for RT ON),
+# 4. Create a Zynq-only base .config, merge BSP fragments (omit ../configs/f3rp70-rt.fragment for non-RT builds),
 #    enable all 13 F3RP70 drivers (=m for modules, or --disable MODULES and --enable for =y built-in), and resolve with olddefconfig
 mkdir -p kout
 printf 'CONFIG_ARCH_ZYNQ=y\n' > kout/.config
@@ -37,7 +37,7 @@ make -C linux-src ARCH=arm CROSS_COMPILE=arm-linux-gnueabihf- O=../kout olddefco
 (
   cd linux-src
   ARCH=arm CROSS_COMPILE=arm-linux-gnueabihf- ./scripts/kconfig/merge_config.sh -m -O ../kout \
-      ../kout/.config ../configs/f3rp70-base.fragment
+      ../kout/.config ../configs/f3rp70-base.fragment ../configs/f3rp70-rt.fragment
   ./scripts/config --file ../kout/.config --enable MODULES --enable F3RP70_DRIVERS
   for sym in F3RP70_SYSHW F3RP70_SRAM F3RP70_RTC F3RP70_BUS \
              F3RP70_M3SYSCTL F3RP70_M3IO F3RP70_M3CPU F3RP70_M3RAS \
@@ -49,6 +49,7 @@ make -C linux-src ARCH=arm CROSS_COMPILE=arm-linux-gnueabihf- O=../kout olddefco
 make -C linux-src ARCH=arm CROSS_COMPILE=arm-linux-gnueabihf- O=../kout olddefconfig
 
 # 5. Build zImage, DTB, and verify strict W=1 -Werror on drivers/f3rp70/
+#    (omit the `modules` target when building =y with --disable MODULES)
 make -C linux-src ARCH=arm CROSS_COMPILE=arm-linux-gnueabihf- O=../kout -j"$(nproc)" \
     zImage xilinx/zynq-f3rp70.dtb modules
 make -C linux-src ARCH=arm CROSS_COMPILE=arm-linux-gnueabihf- O=../kout -j"$(nproc)" \

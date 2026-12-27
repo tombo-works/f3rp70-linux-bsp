@@ -21,7 +21,7 @@ sudo apt install -y \
 git clone --branch v6.12.111-cip32 --depth 1 \
     https://git.kernel.org/pub/scm/linux/kernel/git/cip/linux-cip.git linux-src
 
-# 2. （任意・RT ON 時）patch-6.12.111-rt21.patch.xz を取得・SHA-256 検証して適用
+# 2. （RT ON 時。非 RT ビルド時は本手順と下記 ../configs/f3rp70-rt.fragment を省略）patch-6.12.111-rt21.patch.xz を取得・検証して適用
 curl -LO https://cdn.kernel.org/pub/linux/kernel/projects/rt/6.12/older/patch-6.12.111-rt21.patch.xz
 sha256sum -c patches/6.12/rt-6.12.111-rt21.sha256
 xzcat patch-6.12.111-rt21.patch.xz | patch -d linux-src -p1 --fuzz=0
@@ -29,7 +29,7 @@ xzcat patch-6.12.111-rt21.patch.xz | patch -d linux-src -p1 --fuzz=0
 # 3. F3RP70 BSP の必須パッチ・ボード DTS・in-tree drivers/f3rp70 を適用
 ./scripts/apply-to-kernel.sh linux-src
 
-# 4. Zynq 単体ベース .config を生成し BSP フラグメントをマージ（RT ON 時は ../configs/f3rp70-rt.fragment も追加）、
+# 4. Zynq 単体ベース .config を生成し BSP フラグメントをマージ（非 RT ビルド時は ../configs/f3rp70-rt.fragment を省略）、
 #    全 13 F3RP70 ドライバを有効化（=m、組込時は --disable MODULES と --enable）した上で olddefconfig を実行
 mkdir -p kout
 printf 'CONFIG_ARCH_ZYNQ=y\n' > kout/.config
@@ -37,7 +37,7 @@ make -C linux-src ARCH=arm CROSS_COMPILE=arm-linux-gnueabihf- O=../kout olddefco
 (
   cd linux-src
   ARCH=arm CROSS_COMPILE=arm-linux-gnueabihf- ./scripts/kconfig/merge_config.sh -m -O ../kout \
-      ../kout/.config ../configs/f3rp70-base.fragment
+      ../kout/.config ../configs/f3rp70-base.fragment ../configs/f3rp70-rt.fragment
   ./scripts/config --file ../kout/.config --enable MODULES --enable F3RP70_DRIVERS
   for sym in F3RP70_SYSHW F3RP70_SRAM F3RP70_RTC F3RP70_BUS \
              F3RP70_M3SYSCTL F3RP70_M3IO F3RP70_M3CPU F3RP70_M3RAS \
@@ -49,6 +49,7 @@ make -C linux-src ARCH=arm CROSS_COMPILE=arm-linux-gnueabihf- O=../kout olddefco
 make -C linux-src ARCH=arm CROSS_COMPILE=arm-linux-gnueabihf- O=../kout olddefconfig
 
 # 5. zImage・DTB をビルドし、drivers/f3rp70/ の厳格な W=1 -Werror を検証
+#    （=y 組込［--disable MODULES］時は `modules` ターゲットを省略）
 make -C linux-src ARCH=arm CROSS_COMPILE=arm-linux-gnueabihf- O=../kout -j"$(nproc)" \
     zImage xilinx/zynq-f3rp70.dtb modules
 make -C linux-src ARCH=arm CROSS_COMPILE=arm-linux-gnueabihf- O=../kout -j"$(nproc)" \
