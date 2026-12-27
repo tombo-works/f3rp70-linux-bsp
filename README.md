@@ -41,18 +41,23 @@ This distribution repository supplies shared kernel drivers, Device Tree sources
 ## Quick Start
 
 ```bash
-# 1. (Optional, RT ON only) Verify and apply the upstream PREEMPT_RT patch
+# Run from the f3rp70-linux-bsp repository root
+# 1. (Optional, RT ON only) Download, verify, and apply the upstream PREEMPT_RT patch
+#    curl -LO https://cdn.kernel.org/pub/linux/kernel/projects/rt/6.12/older/patch-6.12.111-rt21.patch.xz
 #    sha256sum -c patches/6.12/rt-6.12.111-rt21.sha256
-#    xzcat patch-6.12.111-rt21.patch.xz | patch -d <KERNEL_SRC_DIR> -p1
+#    xzcat patch-6.12.111-rt21.patch.xz | patch -d <KERNEL_SRC_DIR> -p1 --fuzz=0
 
 # 2. Idempotently apply mandatory patches, board DTS, and in-tree drivers/f3rp70
 ./scripts/apply-to-kernel.sh <KERNEL_SRC_DIR>
 
-# 3. Merge F3RP70 fragments onto a Zynq-only base .config
+# 3. Generate a Zynq-only base .config and merge F3RP70 fragments
 cd <KERNEL_SRC_DIR>
-ARCH=arm scripts/kconfig/merge_config.sh -m .config \
+printf 'CONFIG_ARCH_ZYNQ=y\n' > .config
+make ARCH=arm CROSS_COMPILE=arm-linux-gnueabihf- olddefconfig
+ARCH=arm CROSS_COMPILE=arm-linux-gnueabihf- scripts/kconfig/merge_config.sh -m .config \
     /path/to/f3rp70-linux-bsp/configs/f3rp70-base.fragment
 # Add configs/f3rp70-rt.fragment as well for PREEMPT_RT builds
+make ARCH=arm CROSS_COMPILE=arm-linux-gnueabihf- olddefconfig
 ```
 
 ### Selecting `CONFIG_F3RP70_*` for Upper OS Builds
@@ -64,7 +69,7 @@ ARCH=arm scripts/kconfig/merge_config.sh -m .config \
   - Enable all 12 resident drivers as `=m`. Because they are wired under `drivers/f3rp70/`, every `.ko` reports `intree: Y` with zero kernel taint (`/proc/sys/kernel/tainted = 0`).
   - Install `userspace/udev/99-f3rp70.rules`, `userspace/modules-load.d/f3rp70.conf`, and `userspace/modprobe.d/f3rp70.conf`.
 - **Optional diagnostic driver (`CONFIG_F3RP70_PHY_DUMP`)**:
-  - Disabled (`n`) by default. Enable as `=m` or `=y` when Ethernet PHY diagnostics are needed, and cross-compile the CLI with `make -C tools/f3rp70-phy-dump CC=arm-linux-gnueabihf-gcc`.
+  - Disabled (`n`) by default. Enable as `=m` or `=y` when Ethernet PHY diagnostics are needed, and cross-compile the CLI with `make -C tools/f3rp70-phy-dump CC=arm-linux-gnueabihf-gcc` (enables 64-bit `time_t` flags `-D_FILE_OFFSET_BITS=64 -D_TIME_BITS=64` by default; see [docs/for-developers.md](docs/for-developers.md) for full cross-build flags). When built as `=m`, load it manually with `sudo modprobe f3rp70-phy-dump` (`/dev/f3rp70-phy-dump` is root read-only `0400`).
 
 For standalone cross-build verification, porting checklists (`multi_v7_defconfig` caveats, `vmalloc=512M`, `CONFIG_PM=n`), and contribution guidelines, see [docs/for-developers.md](docs/for-developers.md).
 
@@ -80,7 +85,8 @@ For standalone cross-build verification, porting checklists (`multi_v7_defconfig
 - **Verified hardware**: Verified on **F3RP70-2L** (`zynq-f3rp70.dtb`). Other variants such as `F3RP70-1R` are unverified.
 - **Zynq-only base defconfig required**: Do not merge onto `multi_v7_defconfig`, as unrelated SoCs force `CONFIG_PM=y` (`CONFIG_PM`, `CONFIG_CPU_IDLE`, and `CONFIG_CPUFREQ_DT` must remain disabled).
 - **Non-RT verification scope**: Non-RT (`RT OFF`) configurations are verified via standalone cross-compilation (`=y` and `=m`, `W=1 -Werror` clean); hardware boot verification has been performed with `PREEMPT_RT` enabled.
-- **Factory QSPI U-Boot & SD cards**: Factory QSPI U-Boot is never modified. Full-size SD cards are recommended for reliable long-term operation.
+- **Factory QSPI NOR protection & MTD map**: **Never erase or write to the factory QSPI NOR flash**—it holds the non-redistributable factory `BOOT.BIN` (FSBL, FPGA bitstream, and U-Boot) and board MAC/model data, and corrupting it can brick the module. In `zynq-f3rp70.dts`, only the trailing 64 KiB is exposed read-only as `/dev/mtd2` (`reserved`, with `CONFIG_MTD_SPI_NOR_SWP_KEEP=y` and `CONFIG_MTD_PARTITIONED_MASTER=n` keeping the `BOOT.BIN` region unexposed); `/dev/mtd0` is the 256 MiB parallel NOR (`user`), and `/dev/mtd1` is the 7.5 MiB battery-backed user SRAM (`user sram`).
+- **SD cards**: Factory QSPI U-Boot is never modified. Use full-size SD cards (avoid microSD-to-SD adapters) for reliable long-term operation.
 - **Internal buses only**: F3RP70-2L exposes no external user GPIO, I2C, or SPI pin headers (use FA-M3 I/O modules via `/dev/m3io`; avoid unintended writes to `/dev/i2c-1`; `SPI0` / `spi1.0` is unbound by default).
 
 ## Proprietary Binaries

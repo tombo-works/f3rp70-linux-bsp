@@ -74,15 +74,24 @@ if [ "$SKIP_PATCHES" -eq 0 ]; then
 	patches=("$BSP_DIR"/patches/6.12/*.patch)
 	shopt -u nullglob
 	if [ "${#patches[@]}" -gt 0 ]; then
-		mapfile -t sorted_patches < <(LC_ALL=C printf '%s\n' "${patches[@]}" | sort)
+		mapfile -t sorted_patches < <(printf '%s\n' "${patches[@]}" | LC_ALL=C sort)
+		pending_patches=()
 		for p in "${sorted_patches[@]}"; do
 			pname="$(basename "$p")"
-			if patch -d "$KERNEL_DIR" -p1 -R --dry-run --force --silent < "$p" >/dev/null 2>&1; then
+			if patch -d "$KERNEL_DIR" -p1 -R --dry-run --fuzz=0 --force --silent < "$p" >/dev/null 2>&1; then
 				echo "[apply-to-kernel] patch already applied, skipping: $pname"
 			else
-				echo "[apply-to-kernel] applying patch: $pname"
-				patch -d "$KERNEL_DIR" -p1 --fuzz=0 --forward < "$p"
+				if ! patch -d "$KERNEL_DIR" -p1 --dry-run --fuzz=0 --forward --silent < "$p" >/dev/null 2>&1; then
+					echo "apply-to-kernel.sh: preflight dry-run failed for patch: $pname" >&2
+					exit 1
+				fi
+				pending_patches+=("$p")
 			fi
+		done
+		for p in "${pending_patches[@]}"; do
+			pname="$(basename "$p")"
+			echo "[apply-to-kernel] applying patch: $pname"
+			patch -d "$KERNEL_DIR" -p1 --fuzz=0 --forward < "$p"
 		done
 	fi
 else
@@ -124,7 +133,8 @@ KCONFIG_LINE='source "drivers/f3rp70/Kconfig"'
 DRV_KCONFIG="$KERNEL_DIR/drivers/Kconfig"
 if ! grep -Fq "$KCONFIG_LINE" "$DRV_KCONFIG"; then
 	if grep -q '^endmenu$' "$DRV_KCONFIG"; then
-		tmp_kconfig="$(mktemp)"
+		tmp_kconfig="$(mktemp "$KERNEL_DIR/drivers/.Kconfig.f3rp70.XXXXXX")"
+		trap 'rm -f "${tmp_kconfig:-}"' EXIT
 		awk -v ins="$KCONFIG_LINE" '
 			{ lines[NR] = $0; if ($0 == "endmenu") last_end = NR }
 			END {
@@ -138,7 +148,10 @@ if ! grep -Fq "$KCONFIG_LINE" "$DRV_KCONFIG"; then
 				}
 			}
 		' "$DRV_KCONFIG" > "$tmp_kconfig"
+		chmod --reference="$DRV_KCONFIG" "$tmp_kconfig"
 		mv "$tmp_kconfig" "$DRV_KCONFIG"
+		tmp_kconfig=""
+		trap - EXIT
 	else
 		printf '\n%s\n' "$KCONFIG_LINE" >> "$DRV_KCONFIG"
 	fi

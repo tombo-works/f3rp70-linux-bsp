@@ -40,17 +40,41 @@ jobs:
         run: |
           bash -n scripts/apply-to-kernel.sh
           shellcheck scripts/apply-to-kernel.sh
+          bash -n tools/f3rp70-phy-dump/completion/bash/f3rp70-phy-dump
+          shellcheck -s bash tools/f3rp70-phy-dump/completion/bash/f3rp70-phy-dump
 
-      - name: Test apply-to-kernel.sh idempotency on mock tree
+      - name: Verify SYNCED_FROM SHA-256 manifest
+        run: |
+          grep -E '^[0-9a-f]{64}  ' SYNCED_FROM | sha256sum -c -
+          declared=$(awk -F': ' '/^file_count:/ {print $2}' SYNCED_FROM)
+          hashed=$(grep -cE '^[0-9a-f]{64}  ' SYNCED_FROM)
+          actual=$(git ls-files | grep -vx 'SYNCED_FROM' | wc -l)
+          if [ "${declared}" != "${actual}" ] || [ "${hashed}" != "${actual}" ]; then
+            echo "SYNCED_FROM count mismatch: declared=${declared} hashed=${hashed} actual=${actual}" >&2
+            exit 1
+          fi
+
+      - name: Build f3rp70-phy-dump CLI (host smoke)
+        run: |
+          make -C tools/f3rp70-phy-dump clean all
+          make -C tools/f3rp70-phy-dump clean
+
+      - name: Test apply-to-kernel.sh idempotency and permissions on mock tree
         run: |
           tmpdir=$(mktemp -d)
           trap 'rm -rf "$tmpdir"' EXIT
           mkdir -p "$tmpdir/drivers" "$tmpdir/arch/arm/boot/dts/xilinx"
           printf 'menu "Device Drivers"\n\nsource "drivers/dpll/Kconfig"\n\nendmenu\n' > "$tmpdir/drivers/Kconfig"
+          chmod 0644 "$tmpdir/drivers/Kconfig"
           printf '# mock Makefile\nobj-y += base/\n' > "$tmpdir/drivers/Makefile"
           printf '# mock Makefile\ndtb-$(CONFIG_ARCH_ZYNQ) += zynq-zed.dtb\n' > "$tmpdir/arch/arm/boot/dts/xilinx/Makefile"
 
           ./scripts/apply-to-kernel.sh "$tmpdir" --skip-patches
+          mode=$(stat -c '%a' "$tmpdir/drivers/Kconfig")
+          if [ "$mode" != "644" ]; then
+            echo "Expected drivers/Kconfig mode 644, got $mode" >&2
+            exit 1
+          fi
           cp "$tmpdir/drivers/Kconfig" "$tmpdir/Kconfig.1"
           cp "$tmpdir/drivers/Makefile" "$tmpdir/Makefile.1"
           cp "$tmpdir/arch/arm/boot/dts/xilinx/Makefile" "$tmpdir/dts.Makefile.1"

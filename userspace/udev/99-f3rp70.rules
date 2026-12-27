@@ -14,8 +14,8 @@ SUBSYSTEM=="misc", KERNEL=="m3wdt",    MODE="0666"
 SUBSYSTEM=="misc", KERNEL=="m3mcom",   MODE="0666"
 SUBSYSTEM=="misc", KERNEL=="m3flnet",  MODE="0666"
 
-# Optional Ethernet PHY diagnostic device (root-only by default)
-SUBSYSTEM=="misc", KERNEL=="f3rp70-phy-dump", MODE="0600"
+# Optional Ethernet PHY diagnostic device (root read-only by default, matches driver .mode = 0400)
+SUBSYSTEM=="misc", KERNEL=="f3rp70-phy-dump", MODE="0400"
 
 # Ensure /dev/rtc symlink points to the F3RP70 PL-bridge RTC
 SUBSYSTEM=="rtc", ATTR{name}=="f3rp70-rtc*", SYMLINK+="rtc"

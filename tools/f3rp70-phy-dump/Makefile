@@ -6,6 +6,7 @@
 
 CC ?= gcc
 CFLAGS ?= -O2
+TIME64_CPPFLAGS ?= -D_FILE_OFFSET_BITS=64 -D_TIME_BITS=64
 CPPFLAGS ?=
 LDFLAGS ?=
 PREFIX ?= /usr
@@ -32,10 +33,10 @@ HDRS := \
 all: $(TARGET)
 
 $(TARGET): $(OBJS)
-	$(CC) $(CFLAGS) $(WARN_CFLAGS) $(LDFLAGS) -o $@ $(OBJS)
+	$(CC) $(WARN_CFLAGS) $(CFLAGS) $(LDFLAGS) -o $@ $(OBJS)
 
 %.o: %.c $(HDRS)
-	$(CC) $(CPPFLAGS) $(INC_FLAGS) $(CFLAGS) $(WARN_CFLAGS) -c -o $@ $<
+	$(CC) $(TIME64_CPPFLAGS) $(CPPFLAGS) $(INC_FLAGS) $(WARN_CFLAGS) $(CFLAGS) -c -o $@ $<
 
 install: $(TARGET)
 	install -D -m 0755 $(TARGET) $(DESTDIR)$(PREFIX)/bin/$(TARGET)

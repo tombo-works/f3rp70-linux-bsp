@@ -6,7 +6,15 @@
 
 ## 単体クロスビルド検証手順
 
-Ubuntu 24.04（`x86_64`）ホスト上で、素の `linux-cip` `v6.12.111-cip32` ツリーに対して全 13 ドライバ（`=y` / `=m`、RT ON / OFF）を単体クロスビルド検証できます：
+Ubuntu 24.04（`x86_64`）ホストに必須パッケージを導入します：
+
+```bash
+sudo apt install -y \
+  bc bison build-essential curl flex gcc-arm-linux-gnueabihf \
+  git libc6-dev-armhf-cross libelf-dev libssl-dev make patch xz-utils
+```
+
+`f3rp70-linux-bsp` リポジトリルート直下で以下を実行し、素の `linux-cip` `v6.12.111-cip32` ツリーに対して全 13 ドライバ（`=y` / `=m`、RT ON / OFF）を単体クロスビルド検証できます：
 
 ```bash
 # 1. linux-cip v6.12.111-cip32 (commit f721d8d6df5972522a35438cf356d6a41836aff1) を取得
@@ -14,19 +22,23 @@ git clone --branch v6.12.111-cip32 --depth 1 \
     https://git.kernel.org/pub/scm/linux/kernel/git/cip/linux-cip.git linux-src
 
 # 2. （任意・RT ON 時）patch-6.12.111-rt21.patch.xz を取得・SHA-256 検証して適用
+curl -LO https://cdn.kernel.org/pub/linux/kernel/projects/rt/6.12/older/patch-6.12.111-rt21.patch.xz
 sha256sum -c patches/6.12/rt-6.12.111-rt21.sha256
 xzcat patch-6.12.111-rt21.patch.xz | patch -d linux-src -p1 --fuzz=0
 
 # 3. F3RP70 BSP の必須パッチ・ボード DTS・in-tree drivers/f3rp70 を適用
 ./scripts/apply-to-kernel.sh linux-src
 
-# 4. Zynq 単体ベース defconfig へ BSP フラグメントをマージ（RT ON 時は ../configs/f3rp70-rt.fragment も追加）し、
-#    全 13 F3RP70 ドライバを有効化（=m、組込時は --enable）した上で olddefconfig を実行
-make -C linux-src ARCH=arm CROSS_COMPILE=arm-linux-gnueabihf- O=../kout xilinx_zynq_defconfig
+# 4. Zynq 単体ベース .config を生成し BSP フラグメントをマージ（RT ON 時は ../configs/f3rp70-rt.fragment も追加）、
+#    全 13 F3RP70 ドライバを有効化（=m、組込時は --disable MODULES と --enable）した上で olddefconfig を実行
+mkdir -p kout
+printf 'CONFIG_ARCH_ZYNQ=y\n' > kout/.config
+make -C linux-src ARCH=arm CROSS_COMPILE=arm-linux-gnueabihf- O=../kout olddefconfig
 (
   cd linux-src
   ARCH=arm CROSS_COMPILE=arm-linux-gnueabihf- ./scripts/kconfig/merge_config.sh -m -O ../kout \
       ../kout/.config ../configs/f3rp70-base.fragment
+  ./scripts/config --file ../kout/.config --enable MODULES --enable F3RP70_DRIVERS
   for sym in F3RP70_SYSHW F3RP70_SRAM F3RP70_RTC F3RP70_BUS \
              F3RP70_M3SYSCTL F3RP70_M3IO F3RP70_M3CPU F3RP70_M3RAS \
              F3RP70_M3DEV F3RP70_M3WDT F3RP70_M3MCOM F3RP70_M3FLNET \
@@ -59,6 +71,8 @@ make -C tools/f3rp70-phy-dump \
 Yocto・Buildroot・その他の Linux ビルダーへ `f3rp70-linux-bsp` を統合する際の必須確認事項です：
 
 - **Zynq 単体ベース `.config` を使う**: 他社 ARMv7 SoC が `CONFIG_PM=y` を強制選択するため `multi_v7_defconfig` は使用しないでください。`olddefconfig` 後も `# CONFIG_PM is not set`・`# CONFIG_CPU_IDLE is not set`・`# CONFIG_CPUFREQ_DT is not set` が維持されていることを確認します。
+- **工場 QSPI NOR 保護（`CONFIG_MTD_SPI_NOR_SWP_KEEP=y`・`CONFIG_MTD_PARTITIONED_MASTER=n`）**: `spi-nor` が probe 時にチップのソフトウェア書込保護ビットを自動解除するのを抑止し、16 MiB QSPI 全体のマスター MTD 非露出を維持します（Linux からは末尾 64 KiB の `/dev/mtd2` `reserved` 読取専用のみ露出、`/dev/mtd0`＝256 MiB 並列 NOR、`/dev/mtd1`＝7.5 MiB ユーザー SRAM）。
+- **`CONFIG_SYSVIPC=y` ＆ `# CONFIG_RTC_INTF_DEV_UIE_EMUL is not set` を維持**: `CONFIG_SYSVIPC=y` は F3RP70 IPC 通知パッチ（`f3rp70_do_msgsnd()`）および `m3io`/`m3cpu`/`m3ras` に必須、`RTC_INTF_DEV_UIE_EMUL` は `f3rp70-rtc` の前提条件として無効維持が必要です。
 - **`bootargs` に `vmalloc=512M` を維持**: 1 GiB DDR3 SDRAM 上でオンボード 256 MiB 並列 NOR Flash を安全にマップするために必須です。
 - **`CONFIG_LOG_BUF_SHIFT=17`（128 KiB）を維持**: シリアルコンソール（`ttyPS0,115200`）での起動時 `printk messages dropped` を防ぎます。
 - **SD スロット番号の決定論的一致**: `dts/xilinx/zynq-f3rp70.dts` は `mmc0 = &sdhci1`（前面 SD1 → `/dev/mmcblk0`）・`mmc1 = &sdhci0`（内部 SD2 → `/dev/mmcblk1`）を定義しており、工場出荷 QSPI U-Boot と一致します。

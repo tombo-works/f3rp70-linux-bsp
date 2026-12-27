@@ -13,7 +13,9 @@
 | `CONFIG_F3RP70_SYSHW` | `f3rp70-syshw` | 前面 LED（MMIO）・ロータリ/モードスイッチ（GPIO）・基板ハードウェア状態レジスタ所有 |
 | `CONFIG_F3RP70_SRAM` | `f3rp70-sram` | 8 MiB バッテリバックアップ SRAM 一元所有（ユーザ MTD 7.5 MiB・システム領域・256 KiB ログリング） |
 | `CONFIG_F3RP70_RTC` | `f3rp70-rtc` | PL ブリッジ経由バッテリバックアップ RTC（1970〜2069 年 UTC、64-bit `time64_t` 対応） |
-| `CONFIG_F3RP70_BUS` | `f3rp70-bus` | PL/M3 バックプレーンバス・IODMAC・IRQ ルーティング・マルチ CPU 共有メモリ・光増設サブユニット（`F3LR01-0N`）検出/ホットアド・MFD 子デバイス登録 |
+| `CONFIG_F3RP70_BUS` | `f3rp70-bus` | PL/M3 バックプレーンバス・IODMAC・IRQ ルーティング・マルチ CPU 共有メモリ・光増設サブユニット（`F3LR01-0N`）検出/ホットアド・子 `platform_device` 登録 |
+
+> **Level 1 Kconfig 前提条件**: `CONFIG_F3RP70_SRAM` は `OF && HAS_IOMEM && MTD && !MTD_PARTITIONED_MASTER`、`CONFIG_F3RP70_RTC` は `OF && HAS_IOMEM && RTC_CLASS && !RTC_INTF_DEV_UIE_EMUL` を必須とします（いずれも `configs/f3rp70-base.fragment` で無効化済み）。
 
 ### Level 2: コア M3 サブシステム層（6 ドライバ）
 
@@ -37,14 +39,14 @@
 
 | Kconfig シンボル | モジュール名 | デバイス | 依存先 |
 | --- | --- | --- | --- |
-| `CONFIG_F3RP70_PHY_DUMP` | `f3rp70-phy-dump` | `/dev/f3rp70-phy-dump` | `MDIO_BUS` |
+| `CONFIG_F3RP70_PHY_DUMP` | `f3rp70-phy-dump` | `/dev/f3rp70-phy-dump` | `PHYLIB`, `OF_MDIO` |
 
 ## 組込（`=y`）時の初期化順序保証
 
 - **Level 1**: 全 4 ドライバが `module_platform_driver`（Device Tree probe、相互独立）。
 - **Level 2**:
   - `m3sysctl` / `m3io` / `m3cpu` / `m3ras` は `module_platform_driver` と `-EPROBE_DEFER`＋`device_link_add()` により必要な Level 1 ドライバの準備完了を待機。
-  - `m3wdt` は `f3rp70-bus` 親 probe 後に登録される MFD 子 `platform_device` により順序を保証。
+  - `m3wdt` は `f3rp70-bus` 親 probe 後に登録される子 `platform_device` により順序を保証。
   - `m3dev` はモジュール（`#ifdef MODULE`）時は `module_init`、組込（`=y`）時は `late_initcall` を使用。
 - **Level 3**: `m3mcom` / `m3flnet` はモジュール（`#ifdef MODULE`）時は `module_init`、組込（`=y`）時は `late_initcall_sync` を使用。
 

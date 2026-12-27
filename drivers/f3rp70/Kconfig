@@ -25,7 +25,7 @@ config F3RP70_SYSHW
 
 config F3RP70_SRAM
 	tristate "F3RP70 battery-backed SRAM owner (MTD and log ring)"
-	depends on MTD
+	depends on OF && HAS_IOMEM && MTD && !MTD_PARTITIONED_MASTER
 	help
 	  Level 1 physical hardware driver owning the 8 MiB battery-backed
 	  SRAM, exposing the 7.5 MiB user MTD partition, system area, and
@@ -33,7 +33,7 @@ config F3RP70_SRAM
 
 config F3RP70_RTC
 	tristate "F3RP70 PL-bridge RTC driver (Y2038+ up to 2069)"
-	depends on RTC_CLASS
+	depends on OF && HAS_IOMEM && RTC_CLASS && !RTC_INTF_DEV_UIE_EMUL
 	help
 	  Level 1 physical hardware RTC driver for the F3RP70 PL-bridged
 	  real-time clock controller (1970-2069 UTC).
@@ -44,7 +44,7 @@ config F3RP70_BUS
 	help
 	  Level 1 physical hardware driver owning the F3RP70 PL/M3 backplane
 	  bus access, IODMAC engine, IRQ routing, multi-CPU shared memory,
-	  and MFD child device registration.
+	  and child platform device registration.
 
 # ------------------------------------------------------------------------------
 # Level 2: Core M3 subsystem drivers
@@ -116,7 +116,7 @@ config F3RP70_M3FLNET
 
 config F3RP70_PHY_DUMP
 	tristate "F3RP70 Ethernet PHY MDIO/MMD diagnostic dump driver (optional)"
-	depends on MDIO_BUS
+	depends on PHYLIB && OF_MDIO
 	default n
 	help
 	  Standalone diagnostic driver providing /dev/f3rp70-phy-dump for
