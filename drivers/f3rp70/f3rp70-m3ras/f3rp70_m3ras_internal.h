@@ -11,7 +11,6 @@
 #include <linux/mutex.h>
 
 #include "f3rp70_bus.h"
-#include "f3rp70_m3ras_alarm.h"
 #include "f3rp70_m3ras_lr.h"
 #include "f3rp70_m3ras_uapi.h"
 #include "f3rp70_sram.h"
@@ -25,11 +24,12 @@ static_assert(sizeof(((struct m3ras_lr_status *)0)->wire_ng_position) /
 	      sizeof(((struct m3ras_lr_status *)0)->wire_ng_position[0]) ==
 	      F3RP70_M3RAS_LR_UNITS, "LR wire_ng_position count");
 
-struct f3rp70_m3ras_diag {
-	u64 failures;
-	long error;
-	bool reported;
-};
+#define F3RP70_M3RAS_FAIL_CONTROL	0x80U
+#define F3RP70_M3RAS_FAIL_STATUS	0x01U
+#define F3RP70_M3RAS_FAIL_MSG_POWER	0x0001U
+#define F3RP70_M3RAS_FAIL_MSG_LINE	0x0002U
+#define F3RP70_M3RAS_HEAT_BIT		0x00000002U
+#define F3RP70_M3RAS_BATTERY_BIT	0x00008000U
 
 struct f3rp70_m3ras {
 	struct device *dev;
@@ -37,18 +37,31 @@ struct f3rp70_m3ras {
 	struct f3rp70_sram *sram;
 	struct kref ref;
 	struct mutex lock; /* Serializes FD/IRQ operations and remove teardown. */
-	struct f3rp70_m3ras_alarm alarm;
 	struct f3rp70_m3ras_lr_state lr_state;
 	struct miscdevice misc;
-	struct f3rp70_m3ras_diag diag[F3RP70_M3RAS_FAILURE_STAGES];
 	int fail_irq;
 	int alarm_irq;
-	bool pl_alarm_ready;
+	int fail_qid;
+	int heat_qid;
+	bool stopping;
 	bool fail_irq_enabled;
 	bool alarm_irq_enabled;
 };
 
 void __f3rp70_m3ras_driver_free(struct kref *ref);
 extern const struct file_operations __f3rp70_m3ras_chrdev_fops;
+
+int __f3rp70_m3ras_alarm_init(struct f3rp70_m3ras *ras);
+int __f3rp70_m3ras_alarm_register_fail(struct f3rp70_m3ras *ras, int mode,
+				       int qid);
+int __f3rp70_m3ras_alarm_register_heat(struct f3rp70_m3ras *ras, int qid);
+int __f3rp70_m3ras_alarm_enable_monitors(struct f3rp70_m3ras *ras);
+/*
+ * Return 1 when the alarm interrupt was handled, 0 for IRQ_NONE, or a negative
+ * errno when hardware masking failed and the caller must mask the IRQ line.
+ */
+int __f3rp70_m3ras_alarm_handle_fail(struct f3rp70_m3ras *ras);
+int __f3rp70_m3ras_alarm_handle_pl(struct f3rp70_m3ras *ras);
+void __f3rp70_m3ras_alarm_stop(struct f3rp70_m3ras *ras);
 
 #endif

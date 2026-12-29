@@ -51,4 +51,8 @@ struct m3ras_notify_fail {
 #define M3RAS_FAIL_DETECT		M3RAS_NOTIFY_FAIL
 #define M3RAS_HEAT_ALARM		M3RAS_NOTIFY_HEAT
 
+/* Legacy 4.14 SysV message types delivered by /dev/m3ras notifications. */
+#define F3RP70_M3RAS_FAIL_TYPE		4L
+#define F3RP70_M3RAS_HEAT_TYPE		5L
+
 #endif

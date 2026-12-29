@@ -76,7 +76,6 @@ static int f3rp70_m3cpu_client_submit_locked(struct f3rp70_m3cpu *cpu,
 		return cpu->ring_state.error == -ENODEV ?
 		       -ENODEV : -F3RP70_M3CPU_ERR_INTERNAL;
 
-	__f3rp70_m3cpu_event_update_irq_locked(cpu);
 	ret = f3rp70_bus_cpu_cca_write_req(cpu->bus, dest_slot, wire, wire_len);
 	if (!ret)
 		ret = f3rp70_m3cpu_client_arm_req(cpu->bus, dest_slot);

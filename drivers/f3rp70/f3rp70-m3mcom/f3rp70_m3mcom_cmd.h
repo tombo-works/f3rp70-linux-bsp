@@ -240,7 +240,6 @@ struct f3rp70_m3mcom_cmd_work {
 };
 
 struct f3rp70_m3mcom_ops {
-	void *context;
 	int (*get_system)(void *ctx, struct f3rp70_m3mcom_sys_info *out);
 	int (*read_module)(void *ctx, unsigned int unit, unsigned int slot,
 			   struct f3rp70_m3mcom_mod_info *out);
@@ -322,7 +321,7 @@ void f3rp70_m3mcom_cmd_build_error_res(const u8 req[F3RP70_M3MCOM_FRAME_MAX],
 				       u8 res[F3RP70_M3MCOM_FRAME_MAX],
 				       u16 err_code);
 
-void f3rp70_m3mcom_cmd_exec(const struct f3rp70_m3mcom_ops *ops,
+void f3rp70_m3mcom_cmd_exec(const struct f3rp70_m3mcom_ops *ops, void *ctx,
 			    struct f3rp70_m3mcom_cmd_work *work,
 			    const u8 req[F3RP70_M3MCOM_FRAME_MAX],
 			    u8 res[F3RP70_M3MCOM_FRAME_MAX],

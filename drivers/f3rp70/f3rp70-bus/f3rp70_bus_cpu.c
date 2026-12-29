@@ -208,9 +208,7 @@ int f3rp70_bus_cpu_cca_write_req(struct f3rp70_bus *bus,
 {
 	int ret;
 
-	if (!bus || !buf || !target_slot ||
-	    target_slot > F3RP70_BUS_CPU_SLOTS ||
-	    !len || len > F3RP70_BUS_CPU_CCA_BUF_SIZE)
+	if (!bus || !buf)
 		return -EINVAL;
 	ret = __f3rp70_bus_lock_live(bus);
 	if (ret)
@@ -227,8 +225,7 @@ int f3rp70_bus_cpu_cca_read_res_size(struct f3rp70_bus *bus,
 {
 	int ret;
 
-	if (!bus || !data_size || !target_slot ||
-	    target_slot > F3RP70_BUS_CPU_SLOTS)
+	if (!bus || !data_size)
 		return -EINVAL;
 	ret = __f3rp70_bus_lock_live(bus);
 	if (ret)
@@ -246,9 +243,7 @@ int f3rp70_bus_cpu_cca_read_res(struct f3rp70_bus *bus,
 {
 	int ret;
 
-	if (!bus || !buf || !target_slot ||
-	    target_slot > F3RP70_BUS_CPU_SLOTS ||
-	    !len || len > F3RP70_BUS_CPU_CCA_BUF_SIZE)
+	if (!bus || !buf)
 		return -EINVAL;
 	ret = __f3rp70_bus_lock_live(bus);
 	if (ret)
@@ -265,7 +260,7 @@ int f3rp70_bus_cpu_cca_set_flags(struct f3rp70_bus *bus,
 {
 	int ret;
 
-	if (!bus || !target_slot || target_slot > F3RP70_BUS_CPU_SLOTS)
+	if (!bus)
 		return -EINVAL;
 	ret = __f3rp70_bus_lock_live(bus);
 	if (ret)
@@ -282,8 +277,7 @@ int f3rp70_bus_cpu_cca_read_res_flag(struct f3rp70_bus *bus,
 {
 	int ret;
 
-	if (!bus || !res_flag || !target_slot ||
-	    target_slot > F3RP70_BUS_CPU_SLOTS)
+	if (!bus || !res_flag)
 		return -EINVAL;
 	ret = __f3rp70_bus_lock_live(bus);
 	if (ret)
@@ -300,8 +294,7 @@ int f3rp70_bus_cpu_cca_read_req_flag(struct f3rp70_bus *bus,
 {
 	int ret;
 
-	if (!bus || !req_flag || !target_slot ||
-	    target_slot > F3RP70_BUS_CPU_SLOTS)
+	if (!bus || !req_flag)
 		return -EINVAL;
 	ret = __f3rp70_bus_lock_live(bus);
 	if (ret)
@@ -319,10 +312,7 @@ int f3rp70_bus_cpu_cca_read_req(struct f3rp70_bus *bus,
 {
 	int ret;
 
-	if (!bus || !buf || !target_slot ||
-	    target_slot > F3RP70_BUS_CPU_SLOTS ||
-	    offset >= F3RP70_BUS_CPU_CCA_BUF_SIZE ||
-	    !len || len > F3RP70_BUS_CPU_CCA_BUF_SIZE - offset)
+	if (!bus || !buf)
 		return -EINVAL;
 	ret = __f3rp70_bus_lock_live(bus);
 	if (ret)
@@ -340,9 +330,7 @@ int f3rp70_bus_cpu_cca_write_res(struct f3rp70_bus *bus,
 {
 	int ret;
 
-	if (!bus || !buf || !target_slot ||
-	    target_slot > F3RP70_BUS_CPU_SLOTS ||
-	    !len || len > F3RP70_BUS_CPU_CCA_BUF_SIZE)
+	if (!bus || !buf)
 		return -EINVAL;
 	ret = __f3rp70_bus_lock_live(bus);
 	if (ret)
@@ -359,7 +347,7 @@ int f3rp70_bus_cpu_cca_complete_res(struct f3rp70_bus *bus,
 {
 	int ret;
 
-	if (!bus || !target_slot || target_slot > F3RP70_BUS_CPU_SLOTS)
+	if (!bus)
 		return -EINVAL;
 	ret = __f3rp70_bus_lock_live(bus);
 	if (ret)

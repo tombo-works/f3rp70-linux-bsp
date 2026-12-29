@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /* Copyright (C) 2026 Tombo Works */
 
+#include <linux/array_size.h>
 #include <linux/build_bug.h>
 #include <linux/errno.h>
 #include <linux/printk.h>
@@ -40,22 +41,36 @@ static int f3rp70_m3mcom_ops_ensure_bus(struct f3rp70_m3mcom *srv, bool *cached)
 	return *cached ? 0 : f3rp70_bus_get_active(&srv->bus);
 }
 
+void __f3rp70_m3mcom_ops_drop_bus_on_enodev(struct f3rp70_m3mcom *srv, int ret)
+{
+	if (ret != -ENODEV || !srv->bus)
+		return;
+	f3rp70_bus_put(srv->bus);
+	srv->bus = NULL;
+	srv->table_dirty = true;
+	mutex_lock(&srv->lock);
+	srv->tbl_num = 0;
+	mutex_unlock(&srv->lock);
+}
+
 static bool f3rp70_m3mcom_ops_retry_bus(struct f3rp70_m3mcom *srv, int ret,
 					bool *cached)
 {
 	if (ret != -ENODEV)
 		return false;
-	f3rp70_bus_put(srv->bus);
-	srv->bus = NULL;
-	srv->table_dirty = true;
 	if (*cached) {
+		f3rp70_bus_put(srv->bus);
+		srv->bus = NULL;
+		srv->table_dirty = true;
 		*cached = false;
 		if (f3rp70_bus_get_active(&srv->bus) == 0)
 			return true;
+		mutex_lock(&srv->lock);
+		srv->tbl_num = 0;
+		mutex_unlock(&srv->lock);
+		return false;
 	}
-	mutex_lock(&srv->lock);
-	srv->tbl_num = 0;
-	mutex_unlock(&srv->lock);
+	__f3rp70_m3mcom_ops_drop_bus_on_enodev(srv, ret);
 	return false;
 }
 
@@ -79,24 +94,13 @@ static bool f3rp70_m3mcom_ops_retry_m3cpu(struct f3rp70_m3mcom *srv, int ret,
 	return f3rp70_m3cpu_get_active(&srv->m3cpu) == 0;
 }
 
-static int f3rp70_m3mcom_ops_ensure_m3dev(struct f3rp70_m3mcom *srv,
-					  bool *cached)
+/*
+ * f3rp70-m3dev is a non-platform virtual module pinned by THIS_MODULE refcount,
+ * so a cached handle never goes stale; only lazy initial acquisition is needed.
+ */
+static int f3rp70_m3mcom_ops_ensure_m3dev(struct f3rp70_m3mcom *srv)
 {
-	*cached = !!srv->m3dev;
-	return *cached ? 0 : f3rp70_m3dev_get_active(&srv->m3dev);
-}
-
-static bool f3rp70_m3mcom_ops_retry_m3dev(struct f3rp70_m3mcom *srv, int ret,
-					  bool *cached)
-{
-	if (ret != -ENODEV)
-		return false;
-	f3rp70_m3dev_put(srv->m3dev);
-	srv->m3dev = NULL;
-	if (!*cached)
-		return false;
-	*cached = false;
-	return f3rp70_m3dev_get_active(&srv->m3dev) == 0;
+	return srv->m3dev ? 0 : f3rp70_m3dev_get_active(&srv->m3dev);
 }
 
 static int f3rp70_m3mcom_ops_ensure_m3io(struct f3rp70_m3mcom *srv,
@@ -382,37 +386,30 @@ static int f3rp70_m3mcom_ops_read_dev_words(void *ctx,
 					    bool is_reg, s32 no, s32 num,
 					    u16 *out)
 {
+	static int (*const read_fns[3][2])(struct f3rp70_m3dev *, s32, s32,
+					   u16 *) = {
+		[F3RP70_M3MCOM_SPACE_INTERNAL] = {
+			f3rp70_m3dev_read_internal_relay,
+			f3rp70_m3dev_read_internal_reg,
+		},
+		[F3RP70_M3MCOM_SPACE_COM] = {
+			f3rp70_m3dev_read_com_relay,
+			f3rp70_m3dev_read_com_reg,
+		},
+		[F3RP70_M3MCOM_SPACE_LINK] = {
+			f3rp70_m3dev_read_link_relay,
+			f3rp70_m3dev_read_link_reg,
+		},
+	};
 	struct f3rp70_m3mcom *srv = ctx;
-	bool cached;
 	int ret;
 
-	ret = f3rp70_m3mcom_ops_ensure_m3dev(srv, &cached);
+	if ((unsigned int)space >= ARRAY_SIZE(read_fns))
+		return -EINVAL;
+	ret = f3rp70_m3mcom_ops_ensure_m3dev(srv);
 	if (ret)
 		return ret;
-	do {
-		if (space == F3RP70_M3MCOM_SPACE_INTERNAL) {
-			ret = is_reg ? f3rp70_m3dev_read_internal_reg(srv->m3dev,
-								      no, num,
-								      out) :
-				       f3rp70_m3dev_read_internal_relay(srv->m3dev,
-									no, num,
-									out);
-		} else if (space == F3RP70_M3MCOM_SPACE_COM) {
-			ret = is_reg ? f3rp70_m3dev_read_com_reg(srv->m3dev,
-								 no, num, out) :
-				       f3rp70_m3dev_read_com_relay(srv->m3dev,
-								   no, num,
-								   out);
-		} else {
-			ret = is_reg ? f3rp70_m3dev_read_link_reg(srv->m3dev,
-								  no, num,
-								  out) :
-				       f3rp70_m3dev_read_link_relay(srv->m3dev,
-								    no, num,
-								    out);
-		}
-	} while (f3rp70_m3mcom_ops_retry_m3dev(srv, ret, &cached));
-	return ret;
+	return read_fns[space][is_reg](srv->m3dev, no, num, out);
 }
 
 static int f3rp70_m3mcom_ops_write_dev_words(void *ctx,
@@ -420,87 +417,74 @@ static int f3rp70_m3mcom_ops_write_dev_words(void *ctx,
 					     bool is_reg, s32 no, s32 num,
 					     const u16 *in)
 {
+	static int (*const write_fns[3][2])(struct f3rp70_m3dev *, s32, s32,
+					    const u16 *) = {
+		[F3RP70_M3MCOM_SPACE_INTERNAL] = {
+			f3rp70_m3dev_write_internal_relay,
+			f3rp70_m3dev_write_internal_reg,
+		},
+		[F3RP70_M3MCOM_SPACE_COM] = {
+			f3rp70_m3dev_write_com_relay,
+			f3rp70_m3dev_write_com_reg,
+		},
+		[F3RP70_M3MCOM_SPACE_LINK] = {
+			f3rp70_m3dev_write_link_relay,
+			f3rp70_m3dev_write_link_reg,
+		},
+	};
 	struct f3rp70_m3mcom *srv = ctx;
-	bool cached;
 	int ret;
 
-	ret = f3rp70_m3mcom_ops_ensure_m3dev(srv, &cached);
+	if ((unsigned int)space >= ARRAY_SIZE(write_fns))
+		return -EINVAL;
+	ret = f3rp70_m3mcom_ops_ensure_m3dev(srv);
 	if (ret)
 		return ret;
-	do {
-		if (space == F3RP70_M3MCOM_SPACE_INTERNAL) {
-			ret = is_reg ? f3rp70_m3dev_write_internal_reg(srv->m3dev,
-								       no, num,
-								       in) :
-				       f3rp70_m3dev_write_internal_relay(srv->m3dev,
-									 no, num,
-									 in);
-		} else if (space == F3RP70_M3MCOM_SPACE_COM) {
-			ret = is_reg ? f3rp70_m3dev_write_com_reg(srv->m3dev,
-								  no, num, in) :
-				       f3rp70_m3dev_write_com_relay(srv->m3dev,
-								    no, num,
-								    in);
-		} else {
-			ret = is_reg ? f3rp70_m3dev_write_link_reg(srv->m3dev,
-								   no, num,
-								   in) :
-				       f3rp70_m3dev_write_link_relay(srv->m3dev,
-								     no, num,
-								     in);
-		}
-	} while (f3rp70_m3mcom_ops_retry_m3dev(srv, ret, &cached));
-	return ret;
+	return write_fns[space][is_reg](srv->m3dev, no, num, in);
 }
 
 static int f3rp70_m3mcom_ops_read_dev_bits(void *ctx,
 					   enum f3rp70_m3mcom_dev_space space,
 					   s32 no, s32 num, u8 *out)
 {
+	static int (*const read_fns[3])(struct f3rp70_m3dev *, s32, s32,
+					u8 *) = {
+		[F3RP70_M3MCOM_SPACE_INTERNAL] =
+			f3rp70_m3dev_read_internal_relay_b,
+		[F3RP70_M3MCOM_SPACE_COM] = f3rp70_m3dev_read_com_relay_b,
+		[F3RP70_M3MCOM_SPACE_LINK] = f3rp70_m3dev_read_link_relay_b,
+	};
 	struct f3rp70_m3mcom *srv = ctx;
-	bool cached;
 	int ret;
 
-	ret = f3rp70_m3mcom_ops_ensure_m3dev(srv, &cached);
+	if ((unsigned int)space >= ARRAY_SIZE(read_fns))
+		return -EINVAL;
+	ret = f3rp70_m3mcom_ops_ensure_m3dev(srv);
 	if (ret)
 		return ret;
-	do {
-		if (space == F3RP70_M3MCOM_SPACE_INTERNAL)
-			ret = f3rp70_m3dev_read_internal_relay_b(srv->m3dev,
-								 no, num, out);
-		else if (space == F3RP70_M3MCOM_SPACE_COM)
-			ret = f3rp70_m3dev_read_com_relay_b(srv->m3dev,
-							    no, num, out);
-		else
-			ret = f3rp70_m3dev_read_link_relay_b(srv->m3dev,
-							     no, num, out);
-	} while (f3rp70_m3mcom_ops_retry_m3dev(srv, ret, &cached));
-	return ret;
+	return read_fns[space](srv->m3dev, no, num, out);
 }
 
 static int f3rp70_m3mcom_ops_write_dev_bits(void *ctx,
 					    enum f3rp70_m3mcom_dev_space space,
 					    s32 no, s32 num, const u8 *in)
 {
+	static int (*const write_fns[3])(struct f3rp70_m3dev *, s32, s32,
+					 const u8 *) = {
+		[F3RP70_M3MCOM_SPACE_INTERNAL] =
+			f3rp70_m3dev_write_internal_relay_b,
+		[F3RP70_M3MCOM_SPACE_COM] = f3rp70_m3dev_write_com_relay_b,
+		[F3RP70_M3MCOM_SPACE_LINK] = f3rp70_m3dev_write_link_relay_b,
+	};
 	struct f3rp70_m3mcom *srv = ctx;
-	bool cached;
 	int ret;
 
-	ret = f3rp70_m3mcom_ops_ensure_m3dev(srv, &cached);
+	if ((unsigned int)space >= ARRAY_SIZE(write_fns))
+		return -EINVAL;
+	ret = f3rp70_m3mcom_ops_ensure_m3dev(srv);
 	if (ret)
 		return ret;
-	do {
-		if (space == F3RP70_M3MCOM_SPACE_INTERNAL)
-			ret = f3rp70_m3dev_write_internal_relay_b(srv->m3dev,
-								  no, num, in);
-		else if (space == F3RP70_M3MCOM_SPACE_COM)
-			ret = f3rp70_m3dev_write_com_relay_b(srv->m3dev,
-							     no, num, in);
-		else
-			ret = f3rp70_m3dev_write_link_relay_b(srv->m3dev,
-							      no, num, in);
-	} while (f3rp70_m3mcom_ops_retry_m3dev(srv, ret, &cached));
-	return ret;
+	return write_fns[space](srv->m3dev, no, num, in);
 }
 
 int __f3rp70_m3mcom_ops_send_mcom_event(struct f3rp70_m3mcom *srv,
@@ -518,26 +502,22 @@ int __f3rp70_m3mcom_ops_send_mcom_event(struct f3rp70_m3mcom *srv,
 	return ret;
 }
 
-void __f3rp70_m3mcom_ops_init(struct f3rp70_m3mcom *srv)
-{
-	srv->ops = (struct f3rp70_m3mcom_ops) {
-		.context = srv,
-		.get_system = f3rp70_m3mcom_ops_get_system,
-		.read_module = f3rp70_m3mcom_ops_read_module,
-		.read_factors = f3rp70_m3mcom_ops_read_factors,
-		.read_rtc = f3rp70_m3mcom_ops_read_rtc,
-		.write_rtc = f3rp70_m3mcom_ops_write_rtc,
-		.read_io_reg = f3rp70_m3mcom_ops_read_io_reg,
-		.write_io_reg = f3rp70_m3mcom_ops_write_io_reg,
-		.read_io_input = f3rp70_m3mcom_ops_read_io_input,
-		.read_io_output = f3rp70_m3mcom_ops_read_io_output,
-		.write_io_output = f3rp70_m3mcom_ops_write_io_output,
-		.read_dev_words = f3rp70_m3mcom_ops_read_dev_words,
-		.write_dev_words = f3rp70_m3mcom_ops_write_dev_words,
-		.read_dev_bits = f3rp70_m3mcom_ops_read_dev_bits,
-		.write_dev_bits = f3rp70_m3mcom_ops_write_dev_bits,
-	};
-}
+const struct f3rp70_m3mcom_ops __f3rp70_m3mcom_ops = {
+	.get_system = f3rp70_m3mcom_ops_get_system,
+	.read_module = f3rp70_m3mcom_ops_read_module,
+	.read_factors = f3rp70_m3mcom_ops_read_factors,
+	.read_rtc = f3rp70_m3mcom_ops_read_rtc,
+	.write_rtc = f3rp70_m3mcom_ops_write_rtc,
+	.read_io_reg = f3rp70_m3mcom_ops_read_io_reg,
+	.write_io_reg = f3rp70_m3mcom_ops_write_io_reg,
+	.read_io_input = f3rp70_m3mcom_ops_read_io_input,
+	.read_io_output = f3rp70_m3mcom_ops_read_io_output,
+	.write_io_output = f3rp70_m3mcom_ops_write_io_output,
+	.read_dev_words = f3rp70_m3mcom_ops_read_dev_words,
+	.write_dev_words = f3rp70_m3mcom_ops_write_dev_words,
+	.read_dev_bits = f3rp70_m3mcom_ops_read_dev_bits,
+	.write_dev_bits = f3rp70_m3mcom_ops_write_dev_bits,
+};
 
 void __f3rp70_m3mcom_ops_release(struct f3rp70_m3mcom *srv)
 {

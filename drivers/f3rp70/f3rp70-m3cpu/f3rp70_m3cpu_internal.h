@@ -58,8 +58,6 @@ struct f3rp70_m3cpu {
 	struct notifier_block iot_nb;
 	bool iot_nb_registered;
 	struct work_struct subunit_sync_work;
-	atomic_t pending_subunit_sync;
-	u32 sndcnt;
 	u64 failures;
 };
 
@@ -69,7 +67,6 @@ void __f3rp70_m3cpu_unpublish(struct f3rp70_m3cpu *cpu);
 extern const struct file_operations __f3rp70_m3cpu_chrdev_fops;
 
 void __f3rp70_m3cpu_event_mask_irq_locked(struct f3rp70_m3cpu *cpu);
-void __f3rp70_m3cpu_event_update_irq_locked(struct f3rp70_m3cpu *cpu);
 void __f3rp70_m3cpu_event_wake_all_cmds_locked(struct f3rp70_m3cpu *cpu);
 int __f3rp70_m3cpu_event_register(struct f3rp70_m3cpu *cpu, unsigned int slot,
 				  bool enable, int qid);

@@ -53,12 +53,20 @@ static int f3rp70_m3mcom_driver_ticks_set(const char *val,
 	mutex_lock(&f3rp70_m3mcom_driver_lock);
 	srv = f3rp70_m3mcom_driver_instance;
 	if (srv) {
+		bool wake = false;
+
 		mutex_lock(&srv->lock);
 		period = __f3rp70_m3mcom_driver_clamp_period(period,
 							     srv->ms_mode);
-		srv->ticks = period;
+		if (srv->ticks != period) {
+			srv->ticks = period;
+			WRITE_ONCE(srv->period_gen, srv->period_gen + 1U);
+			wake = srv->started;
+		}
 		WRITE_ONCE(f3rp70_m3mcom_driver_ticks, period);
 		mutex_unlock(&srv->lock);
+		if (wake)
+			wake_up(&srv->start_wq);
 	} else {
 		period = __f3rp70_m3mcom_driver_clamp_period(period, false);
 		WRITE_ONCE(f3rp70_m3mcom_driver_ticks, period);
@@ -98,10 +106,6 @@ static int __init f3rp70_m3mcom_driver_init(void)
 
 	mutex_init(&srv->lock);
 	init_waitqueue_head(&srv->start_wq);
-	init_ticks = READ_ONCE(f3rp70_m3mcom_driver_ticks);
-	srv->ticks = __f3rp70_m3mcom_driver_clamp_period(init_ticks, false);
-	WRITE_ONCE(f3rp70_m3mcom_driver_ticks, srv->ticks);
-	__f3rp70_m3mcom_ops_init(srv);
 
 	ret = f3rp70_bus_get_active(&srv->bus);
 	if (ret) {

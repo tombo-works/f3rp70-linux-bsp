@@ -27,16 +27,6 @@ f3rp70_m3sysctl_sd_led_ids[F3RP70_M3SYSCTL_SD_SLOT_COUNT] = {
 	F3RP70_SYSHW_LED_SD2,
 };
 
-static bool f3rp70_m3sysctl_sd_sample_needs_update(bool valid, bool previous, bool observed)
-{
-	return !valid || previous != observed;
-}
-
-static bool f3rp70_m3sysctl_sd_card_type_is_sd(unsigned int type)
-{
-	return type == MMC_TYPE_SD;
-}
-
 struct f3rp70_m3sysctl_card_scan {
 	struct mmc_host *host;
 	bool registered;
@@ -56,7 +46,7 @@ static int f3rp70_m3sysctl_sd_card_scan(struct device *dev, void *data)
 		return 0;
 
 	card = container_of(dev, struct mmc_card, dev);
-	if (card->host == scan->host && f3rp70_m3sysctl_sd_card_type_is_sd(card->type))
+	if (card->host == scan->host && card->type == MMC_TYPE_SD)
 		scan->registered = true;
 	return 0;
 }
@@ -131,14 +121,11 @@ void __f3rp70_m3sysctl_sd_card_registration_polling(struct work_struct *work)
 	for (slot = 0; slot < F3RP70_M3SYSCTL_SD_SLOT_COUNT; slot++) {
 		ret = f3rp70_m3sysctl_sd_slot_read(priv, slot, &registered);
 		if (ret == -EAGAIN) {
-			bool was_on;
+			bool was_on = priv->sd_slots[slot].sample_valid &&
+				      priv->sd_slots[slot].registered;
 
-			mutex_lock(&priv->lock);
-			was_on = priv->sd_slots[slot].sample_valid &&
-				 priv->sd_slots[slot].registered;
 			priv->sd_slots[slot].sample_valid = false;
 			priv->sd_slots[slot].registered = false;
-			mutex_unlock(&priv->lock);
 			if (was_on) {
 				u32 mask = BIT(f3rp70_m3sysctl_sd_led_ids[slot]);
 
@@ -156,14 +143,10 @@ void __f3rp70_m3sysctl_sd_card_registration_polling(struct work_struct *work)
 			return;
 		}
 
-		mutex_lock(&priv->lock);
-		needs_update =
-			f3rp70_m3sysctl_sd_sample_needs_update(priv->sd_slots[slot].sample_valid,
-							       priv->sd_slots[slot].registered,
-							       registered);
+		needs_update = !priv->sd_slots[slot].sample_valid ||
+			       priv->sd_slots[slot].registered != registered;
 		priv->sd_slots[slot].sample_valid = true;
 		priv->sd_slots[slot].registered = registered;
-		mutex_unlock(&priv->lock);
 
 		if (needs_update) {
 			u32 mask = BIT(f3rp70_m3sysctl_sd_led_ids[slot]);

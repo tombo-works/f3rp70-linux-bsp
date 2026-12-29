@@ -4,119 +4,106 @@
  * Copyright (C) 2026 Tombo Works
  */
 
-#ifdef __KERNEL__
+#include <linux/device.h>
 #include <linux/errno.h>
-#else
-#include <errno.h>
-#endif
+#include <linux/msg.h>
+#include <linux/string.h>
 
-#include "f3rp70_m3ras_alarm.h"
+#include "f3rp70_m3ras_internal.h"
 
-static bool f3rp70_m3ras_alarm_has_pl(const struct f3rp70_m3ras_alarm *alarm)
-{
-	return alarm->hw.read_alarm_control && alarm->hw.write_alarm_control &&
-	       alarm->hw.read_alarm_status;
-}
-
-static int f3rp70_m3ras_alarm_set_pl_bits(struct f3rp70_m3ras_alarm *alarm,
-					  u32 bits, bool enable)
+static int f3rp70_m3ras_alarm_set_pl_bits(struct f3rp70_m3ras *ras, u32 bits,
+					  bool enable)
 {
 	u32 value = 0;
 	int ret;
 
-	if (!f3rp70_m3ras_alarm_has_pl(alarm))
-		return 0;
-	ret = alarm->hw.read_alarm_control(alarm->hw.context, &value);
+	ret = f3rp70_bus_ras_read_alarm_control(ras->bus, &value);
 	if (ret)
 		return ret;
 	value = enable ? value | bits : value & ~bits;
-	return alarm->hw.write_alarm_control(alarm->hw.context, value);
+	return f3rp70_bus_ras_write_alarm_control(ras->bus, value);
 }
 
-static void f3rp70_m3ras_alarm_log(struct f3rp70_m3ras_alarm *alarm,
-				   enum f3rp70_m3ras_failure_stage stage,
+static void f3rp70_m3ras_alarm_log(struct f3rp70_m3ras *ras, const char *kind,
 				   const char *message)
 {
-	int error = alarm->services.log(alarm->services.context, stage, message);
+	char buffer[F3RP70_SRAM_LOG_MESSAGE_SIZE] = { 0 };
+	int ret;
 
-	if (error)
-		alarm->services.failed(alarm->services.context, stage, error);
+	if (!ras->sram) {
+		dev_err_ratelimited(ras->dev,
+				    "RAS %s SRAM log unavailable\n", kind);
+		return;
+	}
+	strscpy(buffer, message, sizeof(buffer));
+	ret = f3rp70_sram_log_add(ras->sram, buffer);
+	if (ret)
+		dev_err_ratelimited(ras->dev,
+				    "RAS %s SRAM log failed: %d\n", kind, ret);
 }
 
-static void f3rp70_m3ras_alarm_send(struct f3rp70_m3ras_alarm *alarm, int qid,
+static void f3rp70_m3ras_alarm_send(struct f3rp70_m3ras *ras, int qid,
 				    long type, const void *text, size_t size,
-				    enum f3rp70_m3ras_failure_stage stage)
+				    const char *kind)
 {
-	long error;
+	long ret;
 
 	if (qid < 0)
 		return;
-	error = alarm->services.send(alarm->services.context, qid, type,
-				     text, size);
-	if (error)
-		alarm->services.failed(alarm->services.context, stage, error);
+	ret = f3rp70_do_msgsnd(qid, type, text, size);
+	if (ret)
+		dev_err_ratelimited(ras->dev,
+				    "RAS %s notify send failed: %ld\n",
+				    kind, ret);
 }
 
-static int f3rp70_m3ras_alarm_mask_fail_controls(struct f3rp70_m3ras_alarm *alarm)
+static int f3rp70_m3ras_alarm_mask_fail_controls(struct f3rp70_m3ras *ras)
 {
 	int line_ret, power_ret;
 
-	line_ret = alarm->hw.write_bic_control(alarm->hw.context,
-					       F3RP70_M3RAS_BIC_LINE, 0);
-	power_ret = alarm->hw.write_bic_control(alarm->hw.context,
-						F3RP70_M3RAS_BIC_POWER, 0);
+	line_ret = f3rp70_bus_ras_write_control(ras->bus, F3RP70_BUS_RAS_LINE,
+						0);
+	power_ret = f3rp70_bus_ras_write_control(ras->bus, F3RP70_BUS_RAS_POWER,
+						 0);
 	return line_ret ? line_ret : power_ret;
 }
 
-int f3rp70_m3ras_alarm_init(struct f3rp70_m3ras_alarm *alarm,
-			    const struct f3rp70_m3ras_hw_ops *hw,
-			    const struct f3rp70_m3ras_services *services)
+int __f3rp70_m3ras_alarm_init(struct f3rp70_m3ras *ras)
 {
 	int ret;
 
-	if (!alarm || !hw || !hw->read_bic_control || !hw->write_bic_control ||
-	    !hw->read_bic_status || !hw->write_bic_status ||
-	    (!!hw->read_alarm_control != !!hw->write_alarm_control) ||
-	    (!!hw->read_alarm_control != !!hw->read_alarm_status) ||
-	    !services || !services->log || !services->send || !services->failed)
-		return -EINVAL;
-	*alarm = (struct f3rp70_m3ras_alarm) {
-		.hw = *hw,
-		.services = *services,
-		.fail_qid = -1,
-		.heat_qid = -1,
-		.stopping = true,
-	};
-	ret = f3rp70_m3ras_alarm_mask_fail_controls(alarm);
+	ras->fail_qid = -1;
+	ras->heat_qid = -1;
+	ras->stopping = true;
+
+	ret = f3rp70_m3ras_alarm_mask_fail_controls(ras);
 	if (ret)
 		return ret;
-	ret = f3rp70_m3ras_alarm_set_pl_bits(alarm,
+	ret = f3rp70_m3ras_alarm_set_pl_bits(ras,
 					     F3RP70_M3RAS_HEAT_BIT |
 					     F3RP70_M3RAS_BATTERY_BIT, false);
 	if (ret)
 		return ret;
-	alarm->stopping = false;
+	ras->stopping = false;
 	return 0;
 }
 
-int f3rp70_m3ras_alarm_register_fail(struct f3rp70_m3ras_alarm *alarm,
-				     int mode, int qid)
+int __f3rp70_m3ras_alarm_register_fail(struct f3rp70_m3ras *ras, int mode,
+				       int qid)
 {
 	u8 orig_line = 0, power = 0, line = 0;
 	int ret;
 
-	if (!alarm)
-		return -EINVAL;
-	if (alarm->stopping)
+	if (ras->stopping)
 		return -ENODEV;
 	if (qid < 0)
 		return -EINVAL;
 
-	ret = alarm->hw.read_bic_control(alarm->hw.context,
-					 F3RP70_M3RAS_BIC_LINE, &orig_line);
+	ret = f3rp70_bus_ras_read_control(ras->bus, F3RP70_BUS_RAS_LINE,
+					  &orig_line);
 	if (!ret)
-		ret = alarm->hw.read_bic_control(alarm->hw.context,
-						 F3RP70_M3RAS_BIC_POWER, &power);
+		ret = f3rp70_bus_ras_read_control(ras->bus,
+						  F3RP70_BUS_RAS_POWER, &power);
 	if (ret)
 		return ret;
 
@@ -134,168 +121,157 @@ int f3rp70_m3ras_alarm_register_fail(struct f3rp70_m3ras_alarm *alarm,
 		power &= ~F3RP70_M3RAS_FAIL_CONTROL;
 	}
 
-	ret = alarm->hw.write_bic_control(alarm->hw.context,
-					  F3RP70_M3RAS_BIC_LINE, line);
+	ret = f3rp70_bus_ras_write_control(ras->bus, F3RP70_BUS_RAS_LINE, line);
 	if (ret)
 		return ret;
 
-	ret = alarm->hw.write_bic_control(alarm->hw.context,
-					  F3RP70_M3RAS_BIC_POWER, power);
+	ret = f3rp70_bus_ras_write_control(ras->bus, F3RP70_BUS_RAS_POWER,
+					   power);
 	if (ret) {
-		alarm->hw.write_bic_control(alarm->hw.context,
-					    F3RP70_M3RAS_BIC_LINE, orig_line);
+		f3rp70_bus_ras_write_control(ras->bus, F3RP70_BUS_RAS_LINE,
+					     orig_line);
 		return ret;
 	}
 
-	alarm->fail_qid = qid;
+	ras->fail_qid = qid;
 	return 0;
 }
 
-int f3rp70_m3ras_alarm_register_heat(struct f3rp70_m3ras_alarm *alarm, int qid)
+int __f3rp70_m3ras_alarm_register_heat(struct f3rp70_m3ras *ras, int qid)
 {
 	int ret;
 
-	if (!alarm)
-		return -EINVAL;
-	if (alarm->stopping)
+	if (ras->stopping)
 		return -ENODEV;
 	if (qid < 0)
 		return -EINVAL;
-	if (!f3rp70_m3ras_alarm_has_pl(alarm))
-		return -EOPNOTSUPP;
-	ret = f3rp70_m3ras_alarm_set_pl_bits(alarm, F3RP70_M3RAS_HEAT_BIT,
-					     true);
+
+	ret = f3rp70_m3ras_alarm_set_pl_bits(ras, F3RP70_M3RAS_HEAT_BIT, true);
 	if (ret)
 		return ret;
-	alarm->heat_qid = qid;
+	ras->heat_qid = qid;
 	return 0;
 }
 
-int f3rp70_m3ras_alarm_enable_monitors(struct f3rp70_m3ras_alarm *alarm)
+int __f3rp70_m3ras_alarm_enable_monitors(struct f3rp70_m3ras *ras)
 {
-	if (!alarm || alarm->stopping || !f3rp70_m3ras_alarm_has_pl(alarm))
+	if (ras->stopping)
 		return 0;
-	return f3rp70_m3ras_alarm_set_pl_bits(alarm,
+	return f3rp70_m3ras_alarm_set_pl_bits(ras,
 					      F3RP70_M3RAS_HEAT_BIT |
 					      F3RP70_M3RAS_BATTERY_BIT, true);
 }
 
-int f3rp70_m3ras_alarm_handle_fail(struct f3rp70_m3ras_alarm *alarm)
+int __f3rp70_m3ras_alarm_handle_fail(struct f3rp70_m3ras *ras)
 {
 	u8 line = 0, power = 0;
 	u16 message;
 	int ret, clear_ret, mask_ret;
 
-	if (!alarm || alarm->stopping)
+	if (ras->stopping)
 		return 0;
-	f3rp70_m3ras_alarm_log(alarm, F3RP70_M3RAS_FAIL_LOG,
+	f3rp70_m3ras_alarm_log(ras, "fail",
 			       "[SYSTEM] blackout failure alarm");
-	ret = alarm->hw.read_bic_status(alarm->hw.context,
-					F3RP70_M3RAS_BIC_LINE, &line);
+	ret = f3rp70_bus_ras_read_status(ras->bus, F3RP70_BUS_RAS_LINE, &line);
 	if (!ret)
 		/*
 		 * Legacy 4.14 ISR quirk preserved for ABI compatibility:
 		 * BIC_POWER reads control (intacf) instead of status (intast),
 		 * then clears bit 0 of that value when writing back to status.
 		 */
-		ret = alarm->hw.read_bic_control(alarm->hw.context,
-						 F3RP70_M3RAS_BIC_POWER, &power);
+		ret = f3rp70_bus_ras_read_control(ras->bus,
+						  F3RP70_BUS_RAS_POWER, &power);
 
 	/*
 	 * One-shot mask both BIC fail controls before clearing status so a
 	 * persistently asserted level-triggered power-fail line cannot storm
 	 * the RT IRQ thread or overwrite the SRAM log.
 	 */
-	mask_ret = f3rp70_m3ras_alarm_mask_fail_controls(alarm);
+	mask_ret = f3rp70_m3ras_alarm_mask_fail_controls(ras);
 	if (ret) {
-		alarm->services.failed(alarm->services.context,
-				       F3RP70_M3RAS_FAIL_HW, ret);
+		dev_err_ratelimited(ras->dev,
+				    "RAS fail HW read failed: %d\n", ret);
 		return mask_ret ? mask_ret : 1;
 	}
 	if (mask_ret)
-		alarm->services.failed(alarm->services.context,
-				       F3RP70_M3RAS_FAIL_HW, mask_ret);
+		dev_err_ratelimited(ras->dev,
+				    "RAS fail HW mask failed: %d\n", mask_ret);
 
-	clear_ret = alarm->hw.write_bic_status(alarm->hw.context,
-					       F3RP70_M3RAS_BIC_LINE,
-					       line & ~F3RP70_M3RAS_FAIL_STATUS);
-	ret = alarm->hw.write_bic_status(alarm->hw.context,
-					 F3RP70_M3RAS_BIC_POWER,
-					 power & ~F3RP70_M3RAS_FAIL_STATUS);
+	clear_ret = f3rp70_bus_ras_write_status(ras->bus, F3RP70_BUS_RAS_LINE,
+						line & ~F3RP70_M3RAS_FAIL_STATUS);
+	ret = f3rp70_bus_ras_write_status(ras->bus, F3RP70_BUS_RAS_POWER,
+					  power & ~F3RP70_M3RAS_FAIL_STATUS);
 	if (clear_ret || ret)
-		alarm->services.failed(alarm->services.context,
-				       F3RP70_M3RAS_FAIL_HW,
-				       clear_ret ? clear_ret : ret);
+		dev_err_ratelimited(ras->dev,
+				    "RAS fail HW status clear failed: %d\n",
+				    clear_ret ? clear_ret : ret);
 
 	message = (power ? F3RP70_M3RAS_FAIL_MSG_POWER : 0U) |
 		  (line ? F3RP70_M3RAS_FAIL_MSG_LINE : 0U);
-	f3rp70_m3ras_alarm_send(alarm, alarm->fail_qid,
-				F3RP70_M3RAS_FAIL_TYPE,
-				&message, sizeof(message),
-				F3RP70_M3RAS_FAIL_SEND);
+	f3rp70_m3ras_alarm_send(ras, ras->fail_qid, F3RP70_M3RAS_FAIL_TYPE,
+				&message, sizeof(message), "fail");
 	return mask_ret ? mask_ret : 1;
 }
 
-int f3rp70_m3ras_alarm_handle_pl(struct f3rp70_m3ras_alarm *alarm)
+int __f3rp70_m3ras_alarm_handle_pl(struct f3rp70_m3ras *ras)
 {
 	u32 ctl = 0, sts = 0;
 	int handled = 0;
 	int ret, mask_ret = 0;
 
-	if (!alarm || alarm->stopping || !f3rp70_m3ras_alarm_has_pl(alarm))
+	if (ras->stopping)
 		return 0;
-	ret = alarm->hw.read_alarm_control(alarm->hw.context, &ctl);
+	ret = f3rp70_bus_ras_read_alarm_control(ras->bus, &ctl);
 	if (!ret)
-		ret = alarm->hw.read_alarm_status(alarm->hw.context, &sts);
+		ret = f3rp70_bus_ras_read_alarm_status(ras->bus, &sts);
 	if (ret) {
-		alarm->services.failed(alarm->services.context,
-				       F3RP70_M3RAS_FAIL_HW, ret);
+		dev_err_ratelimited(ras->dev,
+				    "RAS PL alarm HW read failed: %d\n", ret);
 		return ret;
 	}
 	if ((ctl & F3RP70_M3RAS_HEAT_BIT) && (sts & F3RP70_M3RAS_HEAT_BIT)) {
-		f3rp70_m3ras_alarm_log(alarm, F3RP70_M3RAS_HEAT_LOG,
+		f3rp70_m3ras_alarm_log(ras, "heat",
 				       "[SYSTEM] thermal runaway alarm");
-		ret = f3rp70_m3ras_alarm_set_pl_bits(alarm,
+		ret = f3rp70_m3ras_alarm_set_pl_bits(ras,
 						     F3RP70_M3RAS_HEAT_BIT,
 						     false);
 		if (ret) {
 			mask_ret = ret;
-			alarm->services.failed(alarm->services.context,
-					       F3RP70_M3RAS_FAIL_HW, ret);
+			dev_err_ratelimited(ras->dev,
+					    "RAS heat HW mask failed: %d\n",
+					    ret);
 		}
-		f3rp70_m3ras_alarm_send(alarm, alarm->heat_qid,
-					F3RP70_M3RAS_HEAT_TYPE,
-					NULL, 0,
-					F3RP70_M3RAS_HEAT_SEND);
+		f3rp70_m3ras_alarm_send(ras, ras->heat_qid,
+					F3RP70_M3RAS_HEAT_TYPE, NULL, 0,
+					"heat");
 		handled = 1;
 	}
 	if ((ctl & F3RP70_M3RAS_BATTERY_BIT) &&
 	    (sts & F3RP70_M3RAS_BATTERY_BIT)) {
-		f3rp70_m3ras_alarm_log(alarm, F3RP70_M3RAS_BATTERY_LOG,
+		f3rp70_m3ras_alarm_log(ras, "battery",
 				       "[SYSTEM] battery power down alarm");
-		ret = f3rp70_m3ras_alarm_set_pl_bits(alarm,
+		ret = f3rp70_m3ras_alarm_set_pl_bits(ras,
 						     F3RP70_M3RAS_BATTERY_BIT,
 						     false);
 		if (ret) {
 			if (!mask_ret)
 				mask_ret = ret;
-			alarm->services.failed(alarm->services.context,
-					       F3RP70_M3RAS_FAIL_HW, ret);
+			dev_err_ratelimited(ras->dev,
+					    "RAS battery HW mask failed: %d\n",
+					    ret);
 		}
 		handled = 1;
 	}
 	return mask_ret ? mask_ret : handled;
 }
 
-void f3rp70_m3ras_alarm_stop(struct f3rp70_m3ras_alarm *alarm)
+void __f3rp70_m3ras_alarm_stop(struct f3rp70_m3ras *ras)
 {
-	if (!alarm)
-		return;
-	alarm->stopping = true;
-	alarm->fail_qid = -1;
-	alarm->heat_qid = -1;
-	f3rp70_m3ras_alarm_mask_fail_controls(alarm);
-	f3rp70_m3ras_alarm_set_pl_bits(alarm,
+	ras->stopping = true;
+	ras->fail_qid = -1;
+	ras->heat_qid = -1;
+	f3rp70_m3ras_alarm_mask_fail_controls(ras);
+	f3rp70_m3ras_alarm_set_pl_bits(ras,
 				       F3RP70_M3RAS_HEAT_BIT |
 				       F3RP70_M3RAS_BATTERY_BIT, false);
 }

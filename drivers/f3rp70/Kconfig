@@ -25,7 +25,7 @@ config F3RP70_SYSHW
 
 config F3RP70_SRAM
 	tristate "F3RP70 battery-backed SRAM owner (MTD and log ring)"
-	depends on OF && HAS_IOMEM && MTD && !MTD_PARTITIONED_MASTER
+	depends on OF && HAS_IOMEM && MTD && MTD_OF_PARTS && !MTD_PARTITIONED_MASTER
 	help
 	  Level 1 physical hardware driver owning the 8 MiB battery-backed
 	  SRAM, exposing the 7.5 MiB user MTD partition, system area, and

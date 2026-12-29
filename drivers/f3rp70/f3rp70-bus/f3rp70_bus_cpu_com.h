@@ -15,7 +15,6 @@ int f3rp70_bus_cpu_com_write8(const struct f3rp70_bus_mmio_ops *ops,
 int f3rp70_bus_cpu_com_write16(const struct f3rp70_bus_mmio_ops *ops,
 			       unsigned int offset, u16 value);
 int f3rp70_bus_cpu_com_ack(const struct f3rp70_bus_mmio_ops *ops);
-int f3rp70_bus_cpu_com_signal(const struct f3rp70_bus_mmio_ops *ops);
 int f3rp70_bus_cpu_com_signal_slot(const struct f3rp70_bus_mmio_ops *ops,
 				   unsigned int self_slot,
 				   unsigned int target_slot);

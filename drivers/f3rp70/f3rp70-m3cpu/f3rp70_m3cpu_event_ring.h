@@ -60,7 +60,6 @@ struct f3rp70_m3cpu_event_push_plan {
 };
 
 struct f3rp70_m3cpu_event_ring_ops {
-	void *context;
 	int (*snapshot)(void *context,
 			struct f3rp70_m3cpu_event_ring rings[F3RP70_M3CPU_RINGS]);
 	int (*read)(void *context, unsigned int offset, unsigned char *value);
@@ -93,6 +92,7 @@ int f3rp70_m3cpu_event_ring_plan_push(const struct f3rp70_m3cpu_event_ring *ring
 				      unsigned int size,
 				      struct f3rp70_m3cpu_event_push_plan *plan);
 int f3rp70_m3cpu_event_ring_drain(struct f3rp70_m3cpu_event_ring_state *state,
-				  const struct f3rp70_m3cpu_event_ring_ops *ops);
+				  const struct f3rp70_m3cpu_event_ring_ops *ops,
+				  void *context);
 
 #endif

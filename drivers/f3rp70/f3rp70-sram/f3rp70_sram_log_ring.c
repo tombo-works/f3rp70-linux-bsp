@@ -121,21 +121,24 @@ int f3rp70_sram_log_ring_add(const struct f3rp70_sram_log_io *io,
 	/*
 	 * Keep the stored write cursor strictly below F3RP70_SRAM_LOG_DATA_SIZE
 	 * (invariant checked by init/add/render), matching 4.14 wrap semantics.
+	 * Commit order: write record payload (and wrap tail fill) before
+	 * advancing pos so a sudden power loss or watchdog reset mid-write
+	 * leaves pos pointing at the previous intact record.
 	 */
 	if (pos + count < F3RP70_SRAM_LOG_DATA_SIZE) {
-		f3rp70_sram_log_ring_write_pos(io, pos + count);
 		for (i = 0; i < count; i++)
 			io->write(io->context,
 				  F3RP70_SRAM_LOG_METADATA_SIZE + pos + i,
 				  record[i]);
+		f3rp70_sram_log_ring_write_pos(io, pos + count);
 	} else {
 		io->fill(io->context, F3RP70_SRAM_LOG_METADATA_SIZE + pos,
 			 F3RP70_SRAM_LOG_FILL,
 			 F3RP70_SRAM_LOG_DATA_SIZE - pos);
-		f3rp70_sram_log_ring_write_pos(io, count);
 		for (i = 0; i < count; i++)
 			io->write(io->context, F3RP70_SRAM_LOG_METADATA_SIZE + i,
 				  record[i]);
+		f3rp70_sram_log_ring_write_pos(io, count);
 	}
 
 	return 0;

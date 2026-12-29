@@ -90,15 +90,6 @@ int f3rp70_bus_cpu_com_ack(const struct f3rp70_bus_mmio_ops *ops)
 	return 0;
 }
 
-int f3rp70_bus_cpu_com_signal(const struct f3rp70_bus_mmio_ops *ops)
-{
-	if (!ops)
-		return -EINVAL;
-	ops->write8(ops->context, F3RP70_BUS_REG_BIC_LOW,
-		    F3RP70_BUS_BIC_CPU_IRQ_SET, F3RP70_BUS_BIC_CPU_IRQ_VALUE);
-	return 0;
-}
-
 int f3rp70_bus_cpu_com_signal_slot(const struct f3rp70_bus_mmio_ops *ops,
 				   unsigned int self_slot,
 				   unsigned int target_slot)
@@ -110,8 +101,12 @@ int f3rp70_bus_cpu_com_signal_slot(const struct f3rp70_bus_mmio_ops *ops,
 	if (!ops || !self_slot || self_slot > F3RP70_BUS_CPU_SLOTS ||
 	    !target_slot || target_slot > F3RP70_BUS_CPU_SLOTS)
 		return -EINVAL;
-	if (target_slot == self_slot)
-		return f3rp70_bus_cpu_com_signal(ops);
+	if (target_slot == self_slot) {
+		ops->write8(ops->context, F3RP70_BUS_REG_BIC_LOW,
+			    F3RP70_BUS_BIC_CPU_IRQ_SET,
+			    F3RP70_BUS_BIC_CPU_IRQ_VALUE);
+		return 0;
+	}
 
 	ret = f3rp70_bus_access_bic_wait(ops, F3RP70_BUS_BIC_BANK_TASK);
 	if (ret)

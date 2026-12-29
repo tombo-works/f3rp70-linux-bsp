@@ -40,7 +40,7 @@ static long f3rp70_m3ras_chrdev_check_lr(struct f3rp70_m3ras *ras,
 
 	memset(&lr, 0, sizeof(lr));
 	mutex_lock(&ras->lock);
-	if (ras->alarm.stopping) {
+	if (ras->stopping) {
 		ret = -ENODEV;
 		goto out_unlock;
 	}
@@ -100,7 +100,7 @@ static long f3rp70_m3ras_chrdev_check_cpu(struct f3rp70_m3ras *ras,
 
 	cpu.cpu_status = 0;
 	mutex_lock(&ras->lock);
-	if (ras->alarm.stopping) {
+	if (ras->stopping) {
 		ret = -ENODEV;
 		goto out_unlock;
 	}
@@ -165,7 +165,7 @@ static long f3rp70_m3ras_chrdev_reset(struct f3rp70_m3ras *ras)
 	long ret;
 
 	mutex_lock(&ras->lock);
-	ret = ras->alarm.stopping ? -ENODEV : f3rp70_bus_ras_reset(ras->bus);
+	ret = ras->stopping ? -ENODEV : f3rp70_bus_ras_reset(ras->bus);
 	mutex_unlock(&ras->lock);
 	return ret;
 }
@@ -185,7 +185,7 @@ static long f3rp70_m3ras_chrdev_fail_output(struct f3rp70_m3ras *ras,
 		return -EINVAL;
 
 	mutex_lock(&ras->lock);
-	if (ras->alarm.stopping) {
+	if (ras->stopping) {
 		ret = -ENODEV;
 		goto out_unlock;
 	}
@@ -225,13 +225,13 @@ static long f3rp70_m3ras_chrdev_notify_fail(struct f3rp70_m3ras *ras,
 		return -EFAULT;
 
 	mutex_lock(&ras->lock);
-	if (ras->alarm.stopping) {
+	if (ras->stopping) {
 		ret = -ENODEV;
 	} else if (ras->fail_irq < 0) {
 		ret = -EOPNOTSUPP;
 	} else {
-		ret = f3rp70_m3ras_alarm_register_fail(&ras->alarm, req.mode,
-						       req.qid);
+		ret = __f3rp70_m3ras_alarm_register_fail(ras, req.mode,
+							 req.qid);
 		if (!ret && !ras->fail_irq_enabled) {
 			enable_irq(ras->fail_irq);
 			ras->fail_irq_enabled = true;
@@ -257,12 +257,12 @@ static long f3rp70_m3ras_chrdev_notify_heat(struct f3rp70_m3ras *ras,
 	 * ioctl command number and break existing binaries with -ENOTTY.
 	 */
 	mutex_lock(&ras->lock);
-	if (ras->alarm.stopping) {
+	if (ras->stopping) {
 		ret = -ENODEV;
-	} else if (ras->alarm_irq < 0 || !ras->pl_alarm_ready) {
+	} else if (ras->alarm_irq < 0) {
 		ret = -EOPNOTSUPP;
 	} else {
-		ret = f3rp70_m3ras_alarm_register_heat(&ras->alarm, (int)arg);
+		ret = __f3rp70_m3ras_alarm_register_heat(ras, (int)arg);
 		if (!ret && !ras->alarm_irq_enabled) {
 			enable_irq(ras->alarm_irq);
 			ras->alarm_irq_enabled = true;
@@ -279,7 +279,7 @@ static int f3rp70_m3ras_chrdev_open(struct inode *inode, struct file *file)
 	int ret = 0;
 
 	mutex_lock(&ras->lock);
-	if (ras->alarm.stopping) {
+	if (ras->stopping) {
 		ret = -ENODEV;
 	} else {
 		kref_get(&ras->ref);

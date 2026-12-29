@@ -10,55 +10,30 @@
 
 #define F3RP70_SRAM_MTD_ERASE_FILL	0xffU
 
+/* Restrict partition parsing to DT fixed-partitions (ignore cmdlinepart). */
 static const char * const f3rp70_sram_mtd_part_probe_types[] = {
+	"ofpart",
 	NULL,
 };
-
-static int f3rp70_sram_mtd_read_io(void *context, u64 offset, size_t length, u8 *buffer)
-{
-	struct f3rp70_sram *sram = context;
-
-	memcpy_fromio(buffer, (u8 __iomem *)sram->sram_base + offset, length);
-	return 0;
-}
-
-static int f3rp70_sram_mtd_write_io(void *context, u64 offset, size_t length, const u8 *buffer)
-{
-	struct f3rp70_sram *sram = context;
-
-	memcpy_toio((u8 __iomem *)sram->sram_base + offset, buffer, length);
-	return 0;
-}
-
-static int f3rp70_sram_mtd_erase_io(void *context, u64 offset, size_t length)
-{
-	struct f3rp70_sram *sram = context;
-
-	memset_io((u8 __iomem *)sram->sram_base + offset,
-		  F3RP70_SRAM_MTD_ERASE_FILL, length);
-	return 0;
-}
-
-void __f3rp70_sram_mtd_init_io(struct f3rp70_sram *sram)
-{
-	sram->user_area_io.context = sram;
-	sram->user_area_io.read = f3rp70_sram_mtd_read_io;
-	sram->user_area_io.write = f3rp70_sram_mtd_write_io;
-	sram->user_area_io.erase = f3rp70_sram_mtd_erase_io;
-}
 
 static struct f3rp70_sram *f3rp70_sram_mtd_find_owner(struct mtd_info *mtd)
 {
 	return mtd_get_master(mtd)->priv;
 }
 
+/*
+ * On Linux 6.12, unbinding while /dev/mtd1 is open makes mtd_device_unregister()
+ * return -EBUSY while platform remove() still proceeds, which would UAF sram.
+ * Track active MTD users with mtd_users + completion so remove() drains open
+ * handles before unregistering.
+ */
 static int f3rp70_sram_mtd_get_device(struct mtd_info *mtd)
 {
 	struct f3rp70_sram *sram = f3rp70_sram_mtd_find_owner(mtd);
 
 	if (!sram || !refcount_inc_not_zero(&sram->mtd_users))
 		return -ENODEV;
-	if (!READ_ONCE(sram->accepting_mtd)) {
+	if (!READ_ONCE(sram->live)) {
 		if (refcount_dec_and_test(&sram->mtd_users))
 			complete(&sram->mtd_users_released);
 		return -ENODEV;
@@ -75,56 +50,59 @@ static void f3rp70_sram_mtd_put_device(struct mtd_info *mtd)
 		complete(&sram->mtd_users_released);
 }
 
-static int f3rp70_sram_mtd_read(struct mtd_info *mtd, loff_t from, size_t length, size_t *retlen,
-				u_char *buffer)
+static int f3rp70_sram_mtd_read(struct mtd_info *mtd, loff_t from, size_t length,
+				size_t *retlen, u_char *buffer)
 {
 	struct f3rp70_sram *sram = f3rp70_sram_mtd_find_owner(mtd);
-	s64 user_offset = 0;
-	int ret;
+	int ret = 0;
 
 	if (retlen)
 		*retlen = 0;
 	if (!sram)
 		return -ENODEV;
+	if (!retlen || (length && !buffer) || from < 0 ||
+	    (u64)from > F3RP70_SRAM_USER_SIZE ||
+	    length > F3RP70_SRAM_USER_SIZE - (u64)from)
+		return -EINVAL;
+
 	mutex_lock(&sram->lock);
-	if (!sram->live)
+	if (!sram->live) {
 		ret = -ENODEV;
-	else if (!retlen)
-		ret = -EINVAL;
-	else
-		ret = f3rp70_sram_user_area_partition_offset(from, length, &user_offset);
-	if (!ret)
-		ret = f3rp70_sram_user_area_read(&sram->user_area_io, user_offset, length, retlen,
-						 buffer);
-	if (ret && retlen)
-		*retlen = 0;
+	} else {
+		if (length)
+			memcpy_fromio(buffer,
+				      (u8 __iomem *)sram->sram_base + from,
+				      length);
+		*retlen = length;
+	}
 	mutex_unlock(&sram->lock);
 	return ret;
 }
 
-static int f3rp70_sram_mtd_write(struct mtd_info *mtd, loff_t to, size_t length, size_t *retlen,
-				 const u_char *buffer)
+static int f3rp70_sram_mtd_write(struct mtd_info *mtd, loff_t to, size_t length,
+				 size_t *retlen, const u_char *buffer)
 {
 	struct f3rp70_sram *sram = f3rp70_sram_mtd_find_owner(mtd);
-	s64 user_offset = 0;
-	int ret;
+	int ret = 0;
 
 	if (retlen)
 		*retlen = 0;
 	if (!sram)
 		return -ENODEV;
+	if (!retlen || (length && !buffer) || to < 0 ||
+	    (u64)to > F3RP70_SRAM_USER_SIZE ||
+	    length > F3RP70_SRAM_USER_SIZE - (u64)to)
+		return -EINVAL;
+
 	mutex_lock(&sram->lock);
-	if (!sram->live)
+	if (!sram->live) {
 		ret = -ENODEV;
-	else if (!retlen)
-		ret = -EINVAL;
-	else
-		ret = f3rp70_sram_user_area_partition_offset(to, length, &user_offset);
-	if (!ret)
-		ret = f3rp70_sram_user_area_write(&sram->user_area_io, user_offset, length, retlen,
-						  buffer);
-	if (ret && retlen)
-		*retlen = 0;
+	} else {
+		if (length)
+			memcpy_toio((u8 __iomem *)sram->sram_base + to, buffer,
+				    length);
+		*retlen = length;
+	}
 	mutex_unlock(&sram->lock);
 	return ret;
 }
@@ -132,37 +110,34 @@ static int f3rp70_sram_mtd_write(struct mtd_info *mtd, loff_t to, size_t length,
 static int f3rp70_sram_mtd_erase(struct mtd_info *mtd, struct erase_info *instr)
 {
 	struct f3rp70_sram *sram = f3rp70_sram_mtd_find_owner(mtd);
-	s64 user_offset = 0;
-	int ret;
+	int ret = 0;
 
 	if (!sram)
 		return -ENODEV;
-	if (!instr || instr->addr > F3RP70_SRAM_USER_AREA_SIZE ||
-	    instr->len > F3RP70_SRAM_USER_AREA_SIZE)
+	if (!instr || instr->addr > F3RP70_SRAM_USER_SIZE ||
+	    instr->len > F3RP70_SRAM_USER_SIZE - instr->addr)
 		return -EINVAL;
 
 	mutex_lock(&sram->lock);
-	if (!sram->live) {
+	if (!sram->live)
 		ret = -ENODEV;
-	} else {
-		ret = f3rp70_sram_user_area_partition_offset(instr->addr, instr->len,
-							     &user_offset);
-		if (!ret)
-			ret = f3rp70_sram_user_area_erase(&sram->user_area_io, user_offset,
-							  instr->len);
-	}
+	else if (instr->len)
+		memset_io((u8 __iomem *)sram->sram_base + instr->addr,
+			  F3RP70_SRAM_MTD_ERASE_FILL, instr->len);
 	mutex_unlock(&sram->lock);
 	if (!ret)
 		instr->fail_addr = MTD_FAIL_ADDR_UNKNOWN;
 	return ret;
 }
 
-void __f3rp70_sram_mtd_init_info(struct f3rp70_sram *sram, struct platform_device *pdev)
+void __f3rp70_sram_mtd_init_info(struct f3rp70_sram *sram,
+				 struct platform_device *pdev)
 {
 	sram->mtd.name = dev_name(&pdev->dev);
 	sram->mtd.type = MTD_RAM;
 	sram->mtd.flags = MTD_CAP_RAM;
-	sram->mtd.size = F3RP70_SRAM_TOTAL_SIZE;
+	/* Cap MTD core at the 7.5 MiB user window so the trailing 512 KiB is never exposed. */
+	sram->mtd.size = F3RP70_SRAM_USER_SIZE;
 	sram->mtd.erasesize = PAGE_SIZE;
 	sram->mtd.writesize = 1;
 	sram->mtd.writebufsize = 1;
@@ -177,12 +152,11 @@ void __f3rp70_sram_mtd_init_info(struct f3rp70_sram *sram, struct platform_devic
 	mtd_set_of_node(&sram->mtd, pdev->dev.of_node);
 }
 
-int __f3rp70_sram_mtd_register(struct f3rp70_sram *sram,
-			       const struct mtd_partition *partition)
+int __f3rp70_sram_mtd_register(struct f3rp70_sram *sram)
 {
 	return mtd_device_parse_register(&sram->mtd,
 					 f3rp70_sram_mtd_part_probe_types, NULL,
-					 partition, 1);
+					 NULL, 0);
 }
 
 int __f3rp70_sram_mtd_unregister(struct f3rp70_sram *sram)

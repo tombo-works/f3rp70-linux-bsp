@@ -153,16 +153,6 @@ static u32 f3rp70_bus_subunit_fixed_addr(unsigned int unit, unsigned int slot)
 	       (unit * F3RP70_BUS_SLOTS + (slot - 1U)) * F3RP70_BUS_SLOT_WINDOW;
 }
 
-static u32 f3rp70_bus_subunit_encode_logical(unsigned int unit,
-					     unsigned int slot, u32 byte_addr)
-{
-	u32 logical = (unit << F3RP70_BUS_ADDR_UNIT_SHIFT) |
-		      ((slot - 1U) << F3RP70_BUS_ADDR_SLOT_SHIFT) |
-		      (byte_addr & F3RP70_BUS_ADDRESS_MASK);
-
-	return f3rp70_bus_access_wordswap(logical);
-}
-
 static int f3rp70_bus_subunit_bic_rd8(const struct f3rp70_bus_mmio_ops *ops,
 				      unsigned int bank, u32 encoded_addr,
 				      unsigned int cmd, u8 *value)
@@ -1024,15 +1014,15 @@ int f3rp70_bus_subunit_probe_stray_lr(const struct f3rp70_bus_mmio_ops *ops,
 		for (slot = 1U; slot <= F3RP70_BUS_SLOTS; slot++) {
 			u32 base = (unit * F3RP70_BUS_SLOTS + (slot - 1U)) *
 				   F3RP70_BUS_SLOT_WINDOW;
-			u32 enc_sts = f3rp70_bus_subunit_encode_logical(unit, slot,
-									base +
-									F3RP70_BUS_IOGA_SLIRQC);
-			u32 enc_clr = f3rp70_bus_subunit_encode_logical(unit, slot,
-									base +
-									F3RP70_BUS_IOGA_SLIRQF);
-			u32 enc_id = f3rp70_bus_subunit_encode_logical(unit, slot,
-								       base +
-								       F3RP70_BUS_IOGA_CADSAD);
+			u32 enc_sts = f3rp70_bus_access_encode_addr(unit, slot,
+								    base +
+								    F3RP70_BUS_IOGA_SLIRQC);
+			u32 enc_clr = f3rp70_bus_access_encode_addr(unit, slot,
+								    base +
+								    F3RP70_BUS_IOGA_SLIRQF);
+			u32 enc_id = f3rp70_bus_access_encode_addr(unit, slot,
+								   base +
+								   F3RP70_BUS_IOGA_CADSAD);
 			u16 sts = 0, cadsad = 0;
 			int err;
 
@@ -1219,7 +1209,7 @@ int f3rp70_bus_subunit_scan_unit(const struct f3rp70_bus_mmio_ops *ops,
 								       &slave_a);
 				if (ret == -ETIMEDOUT)
 					goto err_timeout;
-			} else if (ok && new_mod.cardid != 0U) {
+			} else if (ok) {
 				ret = f3rp70_bus_subunit_cnfg_io(ops, &new_mod);
 				if (!ret)
 					ret = f3rp70_bus_subunit_inf_mod(ops,

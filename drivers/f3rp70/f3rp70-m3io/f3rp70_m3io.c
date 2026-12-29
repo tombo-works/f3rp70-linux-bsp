@@ -108,7 +108,7 @@ int f3rp70_m3io_read_output_words(struct f3rp70_m3io *io,
 	mutex_lock(&io->lock);
 	ret = io->removing ? -ENODEV :
 	      __f3rp70_m3io_access_read_output(io, unit, slot, first_word,
-					       words, out);
+					       words, words, false, out);
 	mutex_unlock(&io->lock);
 	return ret;
 }
@@ -126,7 +126,7 @@ int f3rp70_m3io_write_output_words(struct f3rp70_m3io *io,
 	mutex_lock(&io->lock);
 	ret = io->removing ? -ENODEV :
 	      __f3rp70_m3io_access_write_output(io, unit, slot, first_word,
-						words, data, mask);
+						words, words, false, data, mask);
 	mutex_unlock(&io->lock);
 	return ret;
 }

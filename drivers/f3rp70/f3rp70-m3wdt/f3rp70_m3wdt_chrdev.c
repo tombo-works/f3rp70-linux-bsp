@@ -94,6 +94,7 @@ static int f3rp70_m3wdt_chrdev_start(struct f3rp70_m3wdt *wdt)
 
 	old_pid = wdt->pid;
 	wdt->pid = hw_mode ? NULL : get_task_pid(current, PIDTYPE_TGID);
+	wdt->last_ktime = ktime_get_raw();
 	__f3rp70_m3wdt_driver_arm_timer(wdt);
 
 out_unlock:
@@ -147,8 +148,11 @@ static long f3rp70_m3wdt_chrdev_ioctl(struct file *file, unsigned int cmd,
 		spin_lock_irqsave(&wdt->lock, flags);
 		ret = wdt->removing ? -ENODEV :
 		      f3rp70_m3wdt_state_keepalive(&wdt->state);
-		if (!ret && f3rp70_m3wdt_state_is_hw(wdt->state.mode))
-			ret = f3rp70_bus_wdt_kick(wdt->bus);
+		if (!ret) {
+			wdt->last_ktime = ktime_get_raw();
+			if (f3rp70_m3wdt_state_is_hw(wdt->state.mode))
+				ret = f3rp70_bus_wdt_kick(wdt->bus);
+		}
 		spin_unlock_irqrestore(&wdt->lock, flags);
 		mutex_unlock(&wdt->op_lock);
 		return ret;

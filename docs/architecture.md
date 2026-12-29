@@ -15,7 +15,7 @@ The 13 kernel drivers provided by `f3rp70-linux-bsp` consist of **12 resident dr
 | `CONFIG_F3RP70_RTC` | `f3rp70-rtc` | PL-bridged battery-backed RTC (1970–2069 UTC, 64-bit `time64_t`) |
 | `CONFIG_F3RP70_BUS` | `f3rp70-bus` | PL/M3 backplane bus, IODMAC, IRQ routing, multi-CPU shared memory, subunit scan/hot-add, child platform device registration |
 
-> **Level 1 Kconfig prerequisites**: `CONFIG_F3RP70_SRAM` requires `OF && HAS_IOMEM && MTD && !MTD_PARTITIONED_MASTER`, and `CONFIG_F3RP70_RTC` requires `OF && HAS_IOMEM && RTC_CLASS && !RTC_INTF_DEV_UIE_EMUL` (`MTD_PARTITIONED_MASTER` and `RTC_INTF_DEV_UIE_EMUL` are both disabled in `configs/f3rp70-base.fragment`).
+> **Level 1 Kconfig prerequisites**: `CONFIG_F3RP70_SRAM` requires `OF && HAS_IOMEM && MTD && MTD_OF_PARTS && !MTD_PARTITIONED_MASTER`, and `CONFIG_F3RP70_RTC` requires `OF && HAS_IOMEM && RTC_CLASS && !RTC_INTF_DEV_UIE_EMUL` (`MTD_OF_PARTS=y` is enabled, and both `MTD_PARTITIONED_MASTER` and `RTC_INTF_DEV_UIE_EMUL` are disabled in `configs/f3rp70-base.fragment`).
 
 ### Level 2: Core M3 Subsystem (6 drivers)
 

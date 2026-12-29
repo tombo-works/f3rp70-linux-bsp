@@ -25,19 +25,7 @@ static u16 f3rp70_m3mcom_server_req_id(const u8 *req)
 					 F3RP70_M3MCOM_WORD_BYTES);
 }
 
-/* Drop stale bus handle and clear /proc table on unbind until reconnect. */
-static void f3rp70_m3mcom_server_drop_bus_on_enodev(struct f3rp70_m3mcom *srv,
-						    int ret)
-{
-	if (ret == -ENODEV && srv->bus) {
-		f3rp70_bus_put(srv->bus);
-		srv->bus = NULL;
-		mutex_lock(&srv->lock);
-		srv->tbl_num = 0;
-		mutex_unlock(&srv->lock);
-	}
-}
-
+/* Drop stale bus handle via __f3rp70_m3mcom_ops_drop_bus_on_enodev(). */
 static int f3rp70_m3mcom_server_io_xfer(struct f3rp70_bus *bus, u8 unit,
 					u8 slot, u32 offset, unsigned int width,
 					unsigned int words, void *rd_buf,
@@ -110,7 +98,7 @@ static int f3rp70_m3mcom_server_build_plnk(struct f3rp70_m3mcom *srv,
 					   F3RP70_M3MCOM_CACTL_WORDS,
 					   req_cactl, NULL);
 	if (ret) {
-		f3rp70_m3mcom_server_drop_bus_on_enodev(srv, ret);
+		__f3rp70_m3mcom_ops_drop_bus_on_enodev(srv, ret);
 		return ret;
 	}
 	ret = f3rp70_m3mcom_server_io_xfer(srv->bus, (u8)unit, (u8)slot,
@@ -119,7 +107,7 @@ static int f3rp70_m3mcom_server_build_plnk(struct f3rp70_m3mcom *srv,
 					   F3RP70_M3MCOM_CACTL_WORDS,
 					   res_cactl, NULL);
 	if (ret) {
-		f3rp70_m3mcom_server_drop_bus_on_enodev(srv, ret);
+		__f3rp70_m3mcom_ops_drop_bus_on_enodev(srv, ret);
 		return ret;
 	}
 	return f3rp70_m3mcom_cmd_build_io_entry((u8)mod->unit, (u8)mod->slot,
@@ -149,7 +137,7 @@ int __f3rp70_m3mcom_server_build_table(struct f3rp70_m3mcom *srv)
 
 	ret = f3rp70_bus_get_system(srv->bus, &sys);
 	if (ret) {
-		f3rp70_m3mcom_server_drop_bus_on_enodev(srv, ret);
+		__f3rp70_m3mcom_ops_drop_bus_on_enodev(srv, ret);
 		return ret;
 	}
 	if (sys.cpuno < 1U || sys.cpuno > F3RP70_M3MCOM_CPU_SLOTS)
@@ -168,8 +156,8 @@ int __f3rp70_m3mcom_server_build_table(struct f3rp70_m3mcom *srv)
 						      &mod);
 			if (ret) {
 				if (ret == -ENODEV) {
-					f3rp70_m3mcom_server_drop_bus_on_enodev(srv,
-										ret);
+					__f3rp70_m3mcom_ops_drop_bus_on_enodev(srv,
+									       ret);
 					return ret;
 				}
 				continue;
@@ -216,7 +204,7 @@ static bool f3rp70_m3mcom_server_handle_mem(struct f3rp70_m3mcom *srv,
 
 	ret = f3rp70_bus_cpu_cca_read_req_flag(srv->bus, e->slot, &req_flag);
 	if (ret) {
-		f3rp70_m3mcom_server_drop_bus_on_enodev(srv, ret);
+		__f3rp70_m3mcom_ops_drop_bus_on_enodev(srv, ret);
 		return false;
 	}
 	if (!req_flag)
@@ -226,7 +214,7 @@ static bool f3rp70_m3mcom_server_handle_mem(struct f3rp70_m3mcom *srv,
 	ret = f3rp70_bus_cpu_cca_read_req(srv->bus, e->slot, 0, srv->req_buf,
 					  F3RP70_M3MCOM_RES_HDR_BYTES);
 	if (ret) {
-		f3rp70_m3mcom_server_drop_bus_on_enodev(srv, ret);
+		__f3rp70_m3mcom_ops_drop_bus_on_enodev(srv, ret);
 		pr_warn_ratelimited("f3rp70-m3mcom: CCA req hdr read failed slot=%u err=%d\n",
 				    e->slot, ret);
 		return false;
@@ -247,15 +235,15 @@ static bool f3rp70_m3mcom_server_handle_mem(struct f3rp70_m3mcom *srv,
 						  F3RP70_M3MCOM_RES_HDR_BYTES,
 						  body_len);
 		if (ret) {
-			f3rp70_m3mcom_server_drop_bus_on_enodev(srv, ret);
+			__f3rp70_m3mcom_ops_drop_bus_on_enodev(srv, ret);
 			pr_warn_ratelimited("f3rp70-m3mcom: CCA req body read failed slot=%u err=%d\n",
 					    e->slot, ret);
 			return false;
 		}
 	}
 
-	f3rp70_m3mcom_cmd_exec(&srv->ops, &srv->cmd_work, srv->req_buf,
-			       srv->res_buf, e->res_size);
+	f3rp70_m3mcom_cmd_exec(&__f3rp70_m3mcom_ops, srv, &srv->cmd_work,
+			       srv->req_buf, srv->res_buf, e->res_size);
 	if (!srv->bus)
 		return false;
 
@@ -272,14 +260,14 @@ static bool f3rp70_m3mcom_server_handle_mem(struct f3rp70_m3mcom *srv,
 	ret = f3rp70_bus_cpu_cca_write_res(srv->bus, e->slot, srv->res_buf,
 					   res_len);
 	if (ret) {
-		f3rp70_m3mcom_server_drop_bus_on_enodev(srv, ret);
+		__f3rp70_m3mcom_ops_drop_bus_on_enodev(srv, ret);
 		pr_warn_ratelimited("f3rp70-m3mcom: CCA res write failed slot=%u err=%d\n",
 				    e->slot, ret);
 		return false;
 	}
 	ret = f3rp70_bus_cpu_cca_complete_res(srv->bus, e->slot);
 	if (ret) {
-		f3rp70_m3mcom_server_drop_bus_on_enodev(srv, ret);
+		__f3rp70_m3mcom_ops_drop_bus_on_enodev(srv, ret);
 		pr_warn_ratelimited("f3rp70-m3mcom: CCA complete failed slot=%u err=%d\n",
 				    e->slot, ret);
 		return false;
@@ -298,13 +286,82 @@ static bool f3rp70_m3mcom_server_handle_mem(struct f3rp70_m3mcom *srv,
 	return true;
 }
 
+/*
+ * Transfer dwords (4B) followed by any remaining word (2B) and byte (1B) tail
+ * across an I/O PC-Link window, dropping srv->bus on -ENODEV.
+ */
+static bool f3rp70_m3mcom_server_io_xfer_split(struct f3rp70_m3mcom *srv,
+					       const struct f3rp70_m3mcom_poll_entry *e,
+					       u32 area_off,
+					       unsigned int buf_off,
+					       unsigned int dwords,
+					       unsigned int tail_bytes,
+					       bool is_write,
+					       const char *tag)
+{
+	u8 *buf = is_write ? srv->res_buf : srv->req_buf;
+	unsigned int tail_off;
+	int ret;
+
+	if (dwords) {
+		ret = f3rp70_m3mcom_server_io_xfer(srv->bus, e->unit, e->slot,
+						   area_off + buf_off,
+						   F3RP70_M3MCOM_LONG_BYTES,
+						   dwords,
+						   is_write ? NULL : buf + buf_off,
+						   is_write ? buf + buf_off : NULL);
+		if (ret) {
+			__f3rp70_m3mcom_ops_drop_bus_on_enodev(srv, ret);
+			pr_warn_ratelimited("f3rp70-m3mcom: IO %s body failed u%u s%u err=%d\n",
+					    tag, e->unit, e->slot, ret);
+			return false;
+		}
+	}
+
+	if (!tail_bytes)
+		return true;
+
+	tail_off = buf_off + dwords * F3RP70_M3MCOM_LONG_BYTES;
+	if (tail_bytes >= F3RP70_M3MCOM_WORD_BYTES) {
+		ret = f3rp70_m3mcom_server_io_xfer(srv->bus, e->unit, e->slot,
+						   area_off + tail_off,
+						   F3RP70_M3MCOM_WORD_BYTES, 1U,
+						   is_write ? NULL : buf + tail_off,
+						   is_write ? buf + tail_off : NULL);
+		if (ret) {
+			__f3rp70_m3mcom_ops_drop_bus_on_enodev(srv, ret);
+			pr_warn_ratelimited("f3rp70-m3mcom: IO %s tail failed u%u s%u err=%d\n",
+					    tag, e->unit, e->slot, ret);
+			return false;
+		}
+		tail_off += F3RP70_M3MCOM_WORD_BYTES;
+		tail_bytes -= F3RP70_M3MCOM_WORD_BYTES;
+	}
+
+	if (tail_bytes) {
+		ret = f3rp70_m3mcom_server_io_xfer(srv->bus, e->unit, e->slot,
+						   area_off + tail_off, 1U,
+						   tail_bytes,
+						   is_write ? NULL : buf + tail_off,
+						   is_write ? buf + tail_off : NULL);
+		if (ret) {
+			__f3rp70_m3mcom_ops_drop_bus_on_enodev(srv, ret);
+			pr_warn_ratelimited("f3rp70-m3mcom: IO %s byte failed u%u s%u err=%d\n",
+					    tag, e->unit, e->slot, ret);
+			return false;
+		}
+	}
+
+	return true;
+}
+
 static bool f3rp70_m3mcom_server_io_read_req(struct f3rp70_m3mcom *srv,
 					     const struct f3rp70_m3mcom_poll_entry *e,
 					     bool *req_overflow)
 {
 	u16 rq_size;
 	unsigned int max_req, req_bytes, body_bytes;
-	unsigned int dwords, tail_off, tail_bytes;
+	unsigned int dwords, tail_bytes;
 	int ret;
 
 	*req_overflow = false;
@@ -315,7 +372,7 @@ static bool f3rp70_m3mcom_server_io_read_req(struct f3rp70_m3mcom *srv,
 					   F3RP70_M3MCOM_HDR_DWORDS,
 					   srv->req_buf, NULL);
 	if (ret) {
-		f3rp70_m3mcom_server_drop_bus_on_enodev(srv, ret);
+		__f3rp70_m3mcom_ops_drop_bus_on_enodev(srv, ret);
 		pr_warn_ratelimited("f3rp70-m3mcom: IO req hdr read failed u%u s%u err=%d\n",
 				    e->unit, e->slot, ret);
 		return false;
@@ -349,70 +406,17 @@ static bool f3rp70_m3mcom_server_io_read_req(struct f3rp70_m3mcom *srv,
 		tail_bytes = 0;
 	}
 
-	if (dwords) {
-		ret = f3rp70_m3mcom_server_io_xfer(srv->bus, e->unit, e->slot,
-						   e->req_area_off +
-						   F3RP70_M3MCOM_RES_HDR_BYTES,
-						   F3RP70_M3MCOM_LONG_BYTES,
-						   dwords,
-						   srv->req_buf +
-						   F3RP70_M3MCOM_RES_HDR_BYTES,
-						   NULL);
-		if (ret) {
-			f3rp70_m3mcom_server_drop_bus_on_enodev(srv, ret);
-			pr_warn_ratelimited("f3rp70-m3mcom: IO req body read failed u%u s%u err=%d\n",
-					    e->unit, e->slot, ret);
-			return false;
-		}
-	}
-
-	if (tail_bytes) {
-		tail_off = F3RP70_M3MCOM_RES_HDR_BYTES +
-			   dwords * F3RP70_M3MCOM_LONG_BYTES;
-		if (tail_bytes >= F3RP70_M3MCOM_WORD_BYTES) {
-			ret = f3rp70_m3mcom_server_io_xfer(srv->bus, e->unit,
-							   e->slot,
-							   e->req_area_off +
-							   tail_off,
-							   F3RP70_M3MCOM_WORD_BYTES,
-							   1U,
-							   srv->req_buf +
-							   tail_off, NULL);
-			if (ret) {
-				f3rp70_m3mcom_server_drop_bus_on_enodev(srv,
-									ret);
-				pr_warn_ratelimited("f3rp70-m3mcom: IO req tail read failed u%u s%u err=%d\n",
-						    e->unit, e->slot, ret);
-				return false;
-			}
-			tail_off += F3RP70_M3MCOM_WORD_BYTES;
-			tail_bytes -= F3RP70_M3MCOM_WORD_BYTES;
-		}
-		if (tail_bytes) {
-			ret = f3rp70_m3mcom_server_io_xfer(srv->bus, e->unit,
-							   e->slot,
-							   e->req_area_off +
-							   tail_off, 1U,
-							   tail_bytes,
-							   srv->req_buf +
-							   tail_off, NULL);
-			if (ret) {
-				f3rp70_m3mcom_server_drop_bus_on_enodev(srv,
-									ret);
-				pr_warn_ratelimited("f3rp70-m3mcom: IO req byte read failed u%u s%u err=%d\n",
-						    e->unit, e->slot, ret);
-				return false;
-			}
-		}
-	}
-	return true;
+	return f3rp70_m3mcom_server_io_xfer_split(srv, e, e->req_area_off,
+						  F3RP70_M3MCOM_RES_HDR_BYTES,
+						  dwords, tail_bytes, false,
+						  "req read");
 }
 
 static bool f3rp70_m3mcom_server_io_write_res(struct f3rp70_m3mcom *srv,
 					      const struct f3rp70_m3mcom_poll_entry *e)
 {
 	u16 flag, res_data_size;
-	unsigned int max_res, dwords, tail_off, tail_bytes;
+	unsigned int max_res, dwords, tail_bytes;
 	size_t res_bytes, xfer_bytes;
 	int ret;
 
@@ -437,57 +441,10 @@ static bool f3rp70_m3mcom_server_io_write_res(struct f3rp70_m3mcom *srv,
 	 * Legacy PC-Link completion order: response payload -> MLNK_RES (0x0100)
 	 * -> MLNK_END (0x0001) -> optional COD_MEND IRQ to peer CPU slot.
 	 */
-	if (dwords) {
-		ret = f3rp70_m3mcom_server_io_xfer(srv->bus, e->unit, e->slot,
-						   e->res_area_off,
-						   F3RP70_M3MCOM_LONG_BYTES,
-						   dwords, NULL, srv->res_buf);
-		if (ret) {
-			f3rp70_m3mcom_server_drop_bus_on_enodev(srv, ret);
-			pr_warn_ratelimited("f3rp70-m3mcom: IO res write failed u%u s%u err=%d\n",
-					    e->unit, e->slot, ret);
-			return false;
-		}
-	}
-
-	if (tail_bytes) {
-		tail_off = dwords * F3RP70_M3MCOM_LONG_BYTES;
-		if (tail_bytes >= F3RP70_M3MCOM_WORD_BYTES) {
-			ret = f3rp70_m3mcom_server_io_xfer(srv->bus, e->unit,
-							   e->slot,
-							   e->res_area_off +
-							   tail_off,
-							   F3RP70_M3MCOM_WORD_BYTES,
-							   1U, NULL,
-							   srv->res_buf +
-							   tail_off);
-			if (ret) {
-				f3rp70_m3mcom_server_drop_bus_on_enodev(srv,
-									ret);
-				pr_warn_ratelimited("f3rp70-m3mcom: IO res tail write failed u%u s%u err=%d\n",
-						    e->unit, e->slot, ret);
-				return false;
-			}
-			tail_off += F3RP70_M3MCOM_WORD_BYTES;
-			tail_bytes -= F3RP70_M3MCOM_WORD_BYTES;
-		}
-		if (tail_bytes) {
-			ret = f3rp70_m3mcom_server_io_xfer(srv->bus, e->unit,
-							   e->slot,
-							   e->res_area_off +
-							   tail_off, 1U,
-							   tail_bytes, NULL,
-							   srv->res_buf +
-							   tail_off);
-			if (ret) {
-				f3rp70_m3mcom_server_drop_bus_on_enodev(srv,
-									ret);
-				pr_warn_ratelimited("f3rp70-m3mcom: IO res byte write failed u%u s%u err=%d\n",
-						    e->unit, e->slot, ret);
-				return false;
-			}
-		}
-	}
+	if (!f3rp70_m3mcom_server_io_xfer_split(srv, e, e->res_area_off, 0,
+						dwords, tail_bytes, true,
+						"res write"))
+		return false;
 
 	flag = F3RP70_M3MCOM_MLNK_RES;
 	ret = f3rp70_m3mcom_server_io_xfer(srv->bus, e->unit, e->slot,
@@ -495,7 +452,7 @@ static bool f3rp70_m3mcom_server_io_write_res(struct f3rp70_m3mcom *srv,
 					   F3RP70_M3MCOM_WORD_BYTES, 1U,
 					   NULL, &flag);
 	if (ret) {
-		f3rp70_m3mcom_server_drop_bus_on_enodev(srv, ret);
+		__f3rp70_m3mcom_ops_drop_bus_on_enodev(srv, ret);
 		return false;
 	}
 	flag = F3RP70_M3MCOM_MLNK_END;
@@ -504,7 +461,7 @@ static bool f3rp70_m3mcom_server_io_write_res(struct f3rp70_m3mcom *srv,
 					   F3RP70_M3MCOM_WORD_BYTES, 1U,
 					   NULL, &flag);
 	if (ret) {
-		f3rp70_m3mcom_server_drop_bus_on_enodev(srv, ret);
+		__f3rp70_m3mcom_ops_drop_bus_on_enodev(srv, ret);
 		return false;
 	}
 	return true;
@@ -522,7 +479,7 @@ static bool f3rp70_m3mcom_server_handle_io(struct f3rp70_m3mcom *srv,
 					   F3RP70_M3MCOM_WORD_BYTES, 1U, &flag,
 					   NULL);
 	if (ret) {
-		f3rp70_m3mcom_server_drop_bus_on_enodev(srv, ret);
+		__f3rp70_m3mcom_ops_drop_bus_on_enodev(srv, ret);
 		return false;
 	}
 	if (!(flag & F3RP70_M3MCOM_MLNK_REQ_MASK))
@@ -535,7 +492,8 @@ static bool f3rp70_m3mcom_server_handle_io(struct f3rp70_m3mcom *srv,
 		f3rp70_m3mcom_cmd_build_error_res(srv->req_buf, srv->res_buf,
 						  F3RP70_M3MCOM_MCMD_ERR_BUFSIZE_MAX);
 	else
-		f3rp70_m3mcom_cmd_exec(&srv->ops, &srv->cmd_work, srv->req_buf,
+		f3rp70_m3mcom_cmd_exec(&__f3rp70_m3mcom_ops, srv,
+				       &srv->cmd_work, srv->req_buf,
 				       srv->res_buf, e->res_size);
 	if (!srv->bus)
 		return false;
@@ -596,6 +554,7 @@ int __f3rp70_m3mcom_server_thread(void *data)
 	while (!kthread_should_stop()) {
 		bool started, ms_mode;
 		int ticks;
+		u32 gen;
 
 		/* TASK_IDLE avoids inflating loadavg and wakes on kthread_stop(). */
 		wait_event_idle(srv->start_wq,
@@ -608,6 +567,7 @@ int __f3rp70_m3mcom_server_thread(void *data)
 		started = srv->started;
 		ms_mode = srv->ms_mode;
 		ticks = srv->ticks;
+		gen = READ_ONCE(srv->period_gen);
 		mutex_unlock(&srv->lock);
 		if (!started)
 			continue;
@@ -617,11 +577,13 @@ int __f3rp70_m3mcom_server_thread(void *data)
 		ticks = __f3rp70_m3mcom_driver_clamp_period(ticks, ms_mode);
 		if (ms_mode)
 			wait_event_interruptible_hrtimeout(srv->start_wq,
-							   kthread_should_stop(),
+							   kthread_should_stop() ||
+							   READ_ONCE(srv->period_gen) != gen,
 							   ms_to_ktime(ticks));
 		else
 			wait_event_idle_timeout(srv->start_wq,
-						kthread_should_stop(),
+						kthread_should_stop() ||
+						READ_ONCE(srv->period_gen) != gen,
 						(unsigned long)ticks);
 	}
 	return 0;

@@ -123,27 +123,18 @@ static int f3rp70_bus_driver_map_regions(struct platform_device *pdev,
 			return dev_err_probe(dev, PTR_ERR(bus->base[i]),
 					     "cannot map %s\n", desc->dt_name);
 	}
-	bus->pl_icr_ready = true;
 	return 0;
 }
 
 static void f3rp70_bus_driver_unregister_children(struct f3rp70_bus *bus)
 {
-	if (bus->wdt_child && !IS_ERR(bus->wdt_child)) {
-		platform_device_unregister(bus->wdt_child);
-		bus->wdt_child = NULL;
-	}
-	if (bus->ras_child && !IS_ERR(bus->ras_child)) {
-		platform_device_unregister(bus->ras_child);
-		bus->ras_child = NULL;
-	}
-	if (bus->cpu_child && !IS_ERR(bus->cpu_child)) {
-		platform_device_unregister(bus->cpu_child);
-		bus->cpu_child = NULL;
-	}
-	if (bus->io_child && !IS_ERR(bus->io_child)) {
-		platform_device_unregister(bus->io_child);
-		bus->io_child = NULL;
+	int i;
+
+	for (i = F3RP70_BUS_MAX_CHILDREN - 1; i >= 0; i--) {
+		if (bus->children[i]) {
+			platform_device_unregister(bus->children[i]);
+			bus->children[i] = NULL;
+		}
 	}
 }
 
@@ -154,6 +145,7 @@ static int f3rp70_bus_driver_probe(struct platform_device *pdev)
 	struct resource cpu_irq = { 0 };
 	struct resource ras_res[2] = { 0 };
 	unsigned int ras_nres = 0;
+	unsigned int i;
 	struct f3rp70_bus *bus;
 	int irq, cmd_irq, fail_irq, alarm_irq, ret;
 
@@ -204,16 +196,10 @@ static int f3rp70_bus_driver_probe(struct platform_device *pdev)
 		goto err_put;
 	}
 
-	ret = f3rp70_bus_irq_table_init(&bus->ops, bus->system.self_slot);
-	if (ret) {
-		dev_err(dev, "IRQ table initialization failed: %d\n", ret);
-		goto err_put;
-	}
-
 	ret = __f3rp70_bus_publish(bus);
 	if (ret) {
-		dev_err(dev, "another bus owner is active: %d\n", ret);
-		goto err_clear_table;
+		dev_err(dev, "failed to publish bus owner: %d\n", ret);
+		goto err_put;
 	}
 
 	platform_set_drvdata(pdev, bus);
@@ -225,31 +211,11 @@ static int f3rp70_bus_driver_probe(struct platform_device *pdev)
 	io_irq.start = irq;
 	io_irq.end = irq;
 	io_irq.flags = IORESOURCE_IRQ;
-	bus->io_child = platform_device_register_resndata(dev, "f3rp70-m3io",
-							  PLATFORM_DEVID_NONE,
-							  &io_irq, 1, NULL, 0);
-	if (IS_ERR(bus->io_child)) {
-		ret = PTR_ERR(bus->io_child);
-		bus->io_child = NULL;
-		goto err_unpublish;
-	}
-
 	if (cmd_irq >= 0) {
 		cpu_irq.start = cmd_irq;
 		cpu_irq.end = cmd_irq;
 		cpu_irq.flags = IORESOURCE_IRQ;
 	}
-	bus->cpu_child = platform_device_register_resndata(dev, "f3rp70-m3cpu",
-							   PLATFORM_DEVID_NONE,
-							   cmd_irq >= 0 ? &cpu_irq : NULL,
-							   cmd_irq >= 0 ? 1 : 0,
-							   NULL, 0);
-	if (IS_ERR(bus->cpu_child)) {
-		ret = PTR_ERR(bus->cpu_child);
-		bus->cpu_child = NULL;
-		goto err_unpublish;
-	}
-
 	if (fail_irq >= 0) {
 		ras_res[ras_nres++] = (struct resource) {
 			.name = "fail",
@@ -267,23 +233,34 @@ static int f3rp70_bus_driver_probe(struct platform_device *pdev)
 		};
 	}
 
-	bus->ras_child = platform_device_register_resndata(dev, "f3rp70-m3ras",
-							   PLATFORM_DEVID_NONE,
-							   ras_nres ? ras_res : NULL,
-							   ras_nres, NULL, 0);
-	if (IS_ERR(bus->ras_child)) {
-		ret = PTR_ERR(bus->ras_child);
-		bus->ras_child = NULL;
-		goto err_unpublish;
-	}
+	{
+		const struct {
+			const char *name;
+			const struct resource *res;
+			unsigned int nres;
+		} child_specs[F3RP70_BUS_MAX_CHILDREN] = {
+			{ "f3rp70-m3io", &io_irq, 1 },
+			{ "f3rp70-m3cpu", cmd_irq >= 0 ? &cpu_irq : NULL,
+			  cmd_irq >= 0 ? 1 : 0 },
+			{ "f3rp70-m3ras", ras_nres ? ras_res : NULL, ras_nres },
+			{ "f3rp70-m3wdt", NULL, 0 },
+		};
 
-	bus->wdt_child = platform_device_register_resndata(dev, "f3rp70-m3wdt",
-							   PLATFORM_DEVID_NONE,
-							   NULL, 0, NULL, 0);
-	if (IS_ERR(bus->wdt_child)) {
-		ret = PTR_ERR(bus->wdt_child);
-		bus->wdt_child = NULL;
-		goto err_unpublish;
+		for (i = 0; i < F3RP70_BUS_MAX_CHILDREN; i++) {
+			struct platform_device *child;
+
+			child = platform_device_register_resndata(dev,
+								  child_specs[i].name,
+								  PLATFORM_DEVID_NONE,
+								  child_specs[i].res,
+								  child_specs[i].nres,
+								  NULL, 0);
+			if (IS_ERR(child)) {
+				ret = PTR_ERR(child);
+				goto err_unpublish;
+			}
+			bus->children[i] = child;
+		}
 	}
 
 	dev_info(dev,
@@ -298,8 +275,6 @@ err_unpublish:
 	f3rp70_bus_driver_unregister_children(bus);
 	__f3rp70_bus_unpublish(bus);
 	platform_set_drvdata(pdev, NULL);
-err_clear_table:
-	f3rp70_bus_irq_table_clear(&bus->ops);
 err_put:
 	__f3rp70_bus_put_internal(bus);
 	return ret;
@@ -312,7 +287,6 @@ static void f3rp70_bus_driver_remove(struct platform_device *pdev)
 	/* Synchronously remove children first so their IRQs and handles stop. */
 	f3rp70_bus_driver_unregister_children(bus);
 	__f3rp70_bus_unpublish(bus);
-	f3rp70_bus_irq_table_clear(&bus->ops);
 	platform_set_drvdata(pdev, NULL);
 	__f3rp70_bus_put_internal(bus);
 	dev_info(&pdev->dev, "removed\n");

@@ -233,12 +233,13 @@ int f3rp70_m3mcom_cmd_build_io_entry(u8 unit, u8 slot, u16 mod_type,
 }
 
 static u16 f3rp70_m3mcom_cmd_sys_info(const struct f3rp70_m3mcom_ops *ops,
-				      u8 dest_slot, u8 *rp, u16 *res_size)
+				      void *ctx, u8 dest_slot, u8 *rp,
+				      u16 *res_size)
 {
 	struct f3rp70_m3mcom_sys_info sys;
 
 	memset(&sys, 0, sizeof(sys));
-	if (!ops->get_system || ops->get_system(ops->context, &sys))
+	if (ops->get_system(ctx, &sys))
 		return F3RP70_M3MCOM_MCMD_ERR_BUS_ACCESS;
 	f3rp70_m3mcom_cmd_bswap16_copy(rp + F3RP70_M3MCOM_SYS_OFF_ID,
 				       sys.sys_id, sizeof(sys.sys_id));
@@ -257,22 +258,21 @@ static u16 f3rp70_m3mcom_cmd_sys_info(const struct f3rp70_m3mcom_ops *ops,
 }
 
 static u16 f3rp70_m3mcom_cmd_sys_mod_info(const struct f3rp70_m3mcom_ops *ops,
-					  const u8 *rq, u8 *rp, u16 *res_size)
+					  void *ctx, const u8 *rq, u8 *rp,
+					  u16 *res_size)
 {
 	u16 unit = f3rp70_m3mcom_cmd_get_u16(rq);
 	unsigned int s;
 
 	if (unit >= F3RP70_M3MCOM_UNITS)
 		return F3RP70_M3MCOM_MCMD_ERR_BAD_PARAM;
-	if (!ops->read_module)
-		return F3RP70_M3MCOM_MCMD_ERR_BUS_ACCESS;
 	for (s = 0; s < F3RP70_M3MCOM_SLOTS; s++) {
 		struct f3rp70_m3mcom_mod_info mod;
 		u8 *dst = rp + s * F3RP70_M3MCOM_MOD_ENT_BYTES;
 		u16 rly;
 
 		memset(&mod, 0, sizeof(mod));
-		if (ops->read_module(ops->context, unit, s + 1U, &mod))
+		if (ops->read_module(ctx, unit, s + 1U, &mod))
 			return F3RP70_M3MCOM_MCMD_ERR_BUS_ACCESS;
 		f3rp70_m3mcom_cmd_put_u32(dst, mod.name);
 		f3rp70_m3mcom_cmd_put_u16(dst + F3RP70_M3MCOM_MOD_OFF_TYPE,
@@ -290,8 +290,8 @@ static u16 f3rp70_m3mcom_cmd_sys_mod_info(const struct f3rp70_m3mcom_ops *ops,
 }
 
 static u16 f3rp70_m3mcom_cmd_handle_sys(const struct f3rp70_m3mcom_ops *ops,
-					u8 sub, const u8 *rq, u8 dest_slot,
-					u8 *rp, u16 *res_size)
+					void *ctx, u8 sub, const u8 *rq,
+					u8 dest_slot, u8 *rp, u16 *res_size)
 {
 	u16 err_f = 0;
 	u16 alm[F3RP70_M3MCOM_ALM_WORDS];
@@ -306,12 +306,13 @@ static u16 f3rp70_m3mcom_cmd_handle_sys(const struct f3rp70_m3mcom_ops *ops,
 		*res_size = F3RP70_M3MCOM_STATUS_RES_SIZE;
 		return 0;
 	case F3RP70_M3MCOM_SUB_SYS_INFO:
-		return f3rp70_m3mcom_cmd_sys_info(ops, dest_slot, rp, res_size);
+		return f3rp70_m3mcom_cmd_sys_info(ops, ctx, dest_slot, rp,
+						  res_size);
 	case F3RP70_M3MCOM_SUB_SYS_MOD_INFO:
-		return f3rp70_m3mcom_cmd_sys_mod_info(ops, rq, rp, res_size);
+		return f3rp70_m3mcom_cmd_sys_mod_info(ops, ctx, rq, rp,
+						      res_size);
 	case F3RP70_M3MCOM_SUB_SYS_ERR_FACTOR:
-		if (!ops->read_factors ||
-		    ops->read_factors(ops->context, &err_f, NULL))
+		if (ops->read_factors(ctx, &err_f, NULL))
 			return F3RP70_M3MCOM_MCMD_ERR_BUS_ACCESS;
 		f3rp70_m3mcom_cmd_put_u16(rp, err_f);
 		*res_size = F3RP70_M3MCOM_ERR_CODE_BYTES +
@@ -319,8 +320,7 @@ static u16 f3rp70_m3mcom_cmd_handle_sys(const struct f3rp70_m3mcom_ops *ops,
 		return 0;
 	case F3RP70_M3MCOM_SUB_SYS_ALM_FACTOR:
 		memset(alm, 0, sizeof(alm));
-		if (!ops->read_factors ||
-		    ops->read_factors(ops->context, NULL, alm))
+		if (ops->read_factors(ctx, NULL, alm))
 			return F3RP70_M3MCOM_MCMD_ERR_BUS_ACCESS;
 		for (i = 0; i < F3RP70_M3MCOM_ALM_WORDS; i++)
 			f3rp70_m3mcom_cmd_put_u16(rp + i * F3RP70_M3MCOM_WORD_BYTES,
@@ -335,12 +335,12 @@ static u16 f3rp70_m3mcom_cmd_handle_sys(const struct f3rp70_m3mcom_ops *ops,
 }
 
 static u16 f3rp70_m3mcom_cmd_rtc_read(const struct f3rp70_m3mcom_ops *ops,
-				      u8 *rp, u16 *res_size)
+				      void *ctx, u8 *rp, u16 *res_size)
 {
 	struct f3rp70_m3mcom_rtc_time tm;
 
 	memset(&tm, 0, sizeof(tm));
-	if (!ops->read_rtc || ops->read_rtc(ops->context, &tm))
+	if (ops->read_rtc(ctx, &tm))
 		return F3RP70_M3MCOM_MCMD_ERR_BUS_ACCESS;
 	memset(rp, 0, F3RP70_M3MCOM_RTC_BIN_BYTES);
 	f3rp70_m3mcom_cmd_put_u16(rp + F3RP70_M3MCOM_RTC_OFF_YEAR,
@@ -361,7 +361,7 @@ static u16 f3rp70_m3mcom_cmd_rtc_read(const struct f3rp70_m3mcom_ops *ops,
 }
 
 static u16 f3rp70_m3mcom_cmd_rtc_write(const struct f3rp70_m3mcom_ops *ops,
-				       const u8 *rq)
+				       void *ctx, const u8 *rq)
 {
 	struct f3rp70_m3mcom_rtc_time tm;
 	u16 raw_y = f3rp70_m3mcom_cmd_get_u16(rq + F3RP70_M3MCOM_RTC_OFF_YEAR);
@@ -380,20 +380,19 @@ static u16 f3rp70_m3mcom_cmd_rtc_write(const struct f3rp70_m3mcom_ops *ops,
 		return F3RP70_M3MCOM_MCMD_ERR_BAD_PARAM;
 	if (set_time && f3rp70_m3mcom_cmd_check_time(&tm))
 		return F3RP70_M3MCOM_MCMD_ERR_BAD_PARAM;
-	if (!ops->write_rtc ||
-	    ops->write_rtc(ops->context, &tm, set_date, set_time))
+	if (ops->write_rtc(ctx, &tm, set_date, set_time))
 		return F3RP70_M3MCOM_MCMD_ERR_BUS_ACCESS;
 	return 0;
 }
 
 static u16 f3rp70_m3mcom_cmd_rtc_ascii_read(const struct f3rp70_m3mcom_ops *ops,
-					    u8 *rp, u16 *res_size)
+					    void *ctx, u8 *rp, u16 *res_size)
 {
 	struct f3rp70_m3mcom_rtc_time tm;
 	u8 ascii[F3RP70_M3MCOM_RTC_ASC_BYTES];
 
 	memset(&tm, 0, sizeof(tm));
-	if (!ops->read_rtc || ops->read_rtc(ops->context, &tm))
+	if (ops->read_rtc(ctx, &tm))
 		return F3RP70_M3MCOM_MCMD_ERR_BUS_ACCESS;
 	f3rp70_m3mcom_cmd_put_digit2(&ascii[F3RP70_M3MCOM_RTC_ASC_YEAR],
 				     tm.year);
@@ -418,7 +417,7 @@ static u16 f3rp70_m3mcom_cmd_rtc_ascii_read(const struct f3rp70_m3mcom_ops *ops,
 }
 
 static u16 f3rp70_m3mcom_cmd_rtc_ascii_write(const struct f3rp70_m3mcom_ops *ops,
-					     const u8 *rq)
+					     void *ctx, const u8 *rq)
 {
 	struct f3rp70_m3mcom_rtc_time tm;
 	u8 ascii[F3RP70_M3MCOM_RTC_ASC_BYTES];
@@ -454,33 +453,32 @@ static u16 f3rp70_m3mcom_cmd_rtc_ascii_write(const struct f3rp70_m3mcom_ops *ops
 		if (f3rp70_m3mcom_cmd_check_time(&tm))
 			return F3RP70_M3MCOM_MCMD_ERR_BAD_PARAM;
 	}
-	if (!ops->write_rtc ||
-	    ops->write_rtc(ops->context, &tm, set_date, set_time))
+	if (ops->write_rtc(ctx, &tm, set_date, set_time))
 		return F3RP70_M3MCOM_MCMD_ERR_BUS_ACCESS;
 	return 0;
 }
 
 static u16 f3rp70_m3mcom_cmd_handle_rtc(const struct f3rp70_m3mcom_ops *ops,
-					u8 sub, const u8 *rq, u8 *rp,
-					u16 *res_size)
+					void *ctx, u8 sub, const u8 *rq,
+					u8 *rp, u16 *res_size)
 {
 	switch (sub) {
 	case F3RP70_M3MCOM_SUB_RTC_READ:
-		return f3rp70_m3mcom_cmd_rtc_read(ops, rp, res_size);
+		return f3rp70_m3mcom_cmd_rtc_read(ops, ctx, rp, res_size);
 	case F3RP70_M3MCOM_SUB_RTC_WRITE:
-		return f3rp70_m3mcom_cmd_rtc_write(ops, rq);
+		return f3rp70_m3mcom_cmd_rtc_write(ops, ctx, rq);
 	case F3RP70_M3MCOM_SUB_RTC_ASCII_READ:
-		return f3rp70_m3mcom_cmd_rtc_ascii_read(ops, rp, res_size);
+		return f3rp70_m3mcom_cmd_rtc_ascii_read(ops, ctx, rp, res_size);
 	case F3RP70_M3MCOM_SUB_RTC_ASCII_WRITE:
-		return f3rp70_m3mcom_cmd_rtc_ascii_write(ops, rq);
+		return f3rp70_m3mcom_cmd_rtc_ascii_write(ops, ctx, rq);
 	default:
 		return F3RP70_M3MCOM_MCMD_ERR_BAD_CMD;
 	}
 }
 
 static u16 f3rp70_m3mcom_cmd_handle_io(const struct f3rp70_m3mcom_ops *ops,
-				       u8 sub, const u8 *rq, u16 rq_size,
-				       u8 *rp, u16 *res_size)
+				       void *ctx, u8 sub, const u8 *rq,
+				       u16 rq_size, u8 *rp, u16 *res_size)
 {
 	u16 type, unit, slot, regkind, dtptr, num;
 	u32 bytes;
@@ -511,10 +509,7 @@ static u16 f3rp70_m3mcom_cmd_handle_io(const struct f3rp70_m3mcom_ops *ops,
 		return F3RP70_M3MCOM_MCMD_ERR_BAD_ACCTYPE;
 
 	if (sub == F3RP70_M3MCOM_SUB_IO_READ) {
-		if (!ops->read_io_reg)
-			return F3RP70_M3MCOM_MCMD_ERR_NO_MODULE;
-		ret = ops->read_io_reg(ops->context, unit, slot, type,
-				       dtptr, num, rp);
+		ret = ops->read_io_reg(ctx, unit, slot, type, dtptr, num, rp);
 		if (ret)
 			return ret == F3RP70_M3MCOM_IO_ERR_NO_MODULE ?
 			       F3RP70_M3MCOM_MCMD_ERR_NO_MODULE :
@@ -523,10 +518,8 @@ static u16 f3rp70_m3mcom_cmd_handle_io(const struct f3rp70_m3mcom_ops *ops,
 		return 0;
 	}
 
-	if (!ops->write_io_reg)
-		return F3RP70_M3MCOM_MCMD_ERR_NO_MODULE;
-	ret = ops->write_io_reg(ops->context, unit, slot, type,
-				dtptr, num, rq + F3RP70_M3MCOM_IO_HDR_BYTES);
+	ret = ops->write_io_reg(ctx, unit, slot, type, dtptr, num,
+				rq + F3RP70_M3MCOM_IO_HDR_BYTES);
 	if (ret)
 		return ret == F3RP70_M3MCOM_IO_ERR_NO_MODULE ?
 		       F3RP70_M3MCOM_MCMD_ERR_NO_MODULE :
@@ -597,7 +590,7 @@ void f3rp70_m3mcom_cmd_build_error_res(const u8 req[F3RP70_M3MCOM_FRAME_MAX],
 	f3rp70_m3mcom_cmd_put_u16(res + F3RP70_M3MCOM_OFF_ERR_CODE, err_code);
 }
 
-void f3rp70_m3mcom_cmd_exec(const struct f3rp70_m3mcom_ops *ops,
+void f3rp70_m3mcom_cmd_exec(const struct f3rp70_m3mcom_ops *ops, void *ctx,
 			    struct f3rp70_m3mcom_cmd_work *work,
 			    const u8 req[F3RP70_M3MCOM_FRAME_MAX],
 			    u8 res[F3RP70_M3MCOM_FRAME_MAX],
@@ -641,26 +634,27 @@ void f3rp70_m3mcom_cmd_exec(const struct f3rp70_m3mcom_ops *ops,
 
 	switch (main_code) {
 	case F3RP70_M3MCOM_MAIN_SYS:
-		err_code = f3rp70_m3mcom_cmd_handle_sys(ops, sub_code, rq,
+		err_code = f3rp70_m3mcom_cmd_handle_sys(ops, ctx, sub_code, rq,
 							dest_slot, rp,
 							&res_size);
 		break;
 	case F3RP70_M3MCOM_MAIN_RTC:
-		err_code = f3rp70_m3mcom_cmd_handle_rtc(ops, sub_code, rq,
+		err_code = f3rp70_m3mcom_cmd_handle_rtc(ops, ctx, sub_code, rq,
 							rp, &res_size);
 		break;
 	case F3RP70_M3MCOM_MAIN_IO:
-		err_code = f3rp70_m3mcom_cmd_handle_io(ops, sub_code, rq,
+		err_code = f3rp70_m3mcom_cmd_handle_io(ops, ctx, sub_code, rq,
 						       rq_size, rp, &res_size);
 		break;
 	case F3RP70_M3MCOM_MAIN_DEV:
-		err_code = f3rp70_m3mcom_dev_handle(ops, work, sub_code, rq,
-						    rq_size, rp, &res_size);
+		err_code = f3rp70_m3mcom_dev_handle(ops, ctx, work, sub_code,
+						    rq, rq_size, rp, &res_size);
 		break;
 	case F3RP70_M3MCOM_MAIN_FORCE:
 		if (sub_code == F3RP70_M3MCOM_SUB_FORCE_SET_ADD)
-			err_code = f3rp70_m3mcom_dev_handle_setadd(ops, work,
-								   rq, rq_size);
+			err_code = f3rp70_m3mcom_dev_handle_setadd(ops, ctx,
+								   work, rq,
+								   rq_size);
 		/* 31-02 (SET_DEL) / 31-03 (SET_CLR) succeed as 4.14 no-ops. */
 		break;
 	default:

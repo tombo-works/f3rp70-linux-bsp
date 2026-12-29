@@ -53,6 +53,7 @@ struct f3rp70_m3mcom {
 	bool ms_mode;
 	bool table_dirty;
 	int ticks;
+	u32 period_gen;
 	unsigned int tbl_num;
 	unsigned int poll_idx;
 	u32 last_iot_gen;
@@ -60,16 +61,16 @@ struct f3rp70_m3mcom {
 	u8 req_buf[F3RP70_M3MCOM_FRAME_MAX];
 	u8 res_buf[F3RP70_M3MCOM_FRAME_MAX];
 	struct f3rp70_m3mcom_cmd_work cmd_work;
-	struct f3rp70_m3mcom_ops ops;
 };
 
 extern const struct file_operations __f3rp70_m3mcom_chrdev_fops;
 extern const struct proc_ops __f3rp70_m3mcom_chrdev_proc_ops;
+extern const struct f3rp70_m3mcom_ops __f3rp70_m3mcom_ops;
 
 int __f3rp70_m3mcom_driver_clamp_period(int period, bool ms_mode);
 void __f3rp70_m3mcom_driver_sync_ticks_locked(int period, bool ms_mode);
 
-void __f3rp70_m3mcom_ops_init(struct f3rp70_m3mcom *srv);
+void __f3rp70_m3mcom_ops_drop_bus_on_enodev(struct f3rp70_m3mcom *srv, int ret);
 void __f3rp70_m3mcom_ops_release(struct f3rp70_m3mcom *srv);
 int __f3rp70_m3mcom_ops_send_mcom_event(struct f3rp70_m3mcom *srv,
 					unsigned int slot, u16 req_id);

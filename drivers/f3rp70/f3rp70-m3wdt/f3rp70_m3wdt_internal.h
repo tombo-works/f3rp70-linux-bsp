@@ -7,6 +7,7 @@
 #include <linux/build_bug.h>
 #include <linux/fs.h>
 #include <linux/kref.h>
+#include <linux/ktime.h>
 #include <linux/miscdevice.h>
 #include <linux/mutex.h>
 #include <linux/pid.h>
@@ -44,6 +45,7 @@ struct f3rp70_m3wdt {
 	bool removing;
 	struct miscdevice misc;
 	struct timer_list timer;
+	ktime_t last_ktime;
 	struct f3rp70_m3wdt_state state;
 	struct pid *pid;
 };

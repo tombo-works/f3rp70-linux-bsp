@@ -40,16 +40,6 @@ static const struct m3dev_link_config f3rp70_m3dev_driver_default_link = {
 	},
 };
 
-static struct f3rp70_m3dev *f3rp70_m3dev_driver_instance;
-
-void __f3rp70_m3dev_driver_free(struct kref *ref)
-{
-	struct f3rp70_m3dev *dev = container_of(ref, struct f3rp70_m3dev, ref);
-
-	mutex_destroy(&dev->lock);
-	kfree(dev);
-}
-
 /*
  * Symmetric with f3rp70_m3dev_driver_ensure_bus(): if a cached SRAM handle
  * goes stale (-ENODEV after unbind/rebind), drop it and attempt one lazy
@@ -246,8 +236,7 @@ static void f3rp70_m3dev_driver_release_storage(struct f3rp70_m3dev *dev)
 
 static int f3rp70_m3dev_driver_apply_config(struct f3rp70_m3dev *dev,
 					    u32 location, u32 relay_bits,
-					    u32 register_words,
-					    bool require_live)
+					    u32 register_words)
 {
 	struct f3rp70_m3dev_table_layout next;
 	u8 *new_relay = NULL;
@@ -283,14 +272,6 @@ static int f3rp70_m3dev_driver_apply_config(struct f3rp70_m3dev *dev,
 	}
 
 	mutex_lock(&dev->lock);
-	if (require_live && !dev->live) {
-		mutex_unlock(&dev->lock);
-		kvfree(new_relay);
-		kvfree(new_reg);
-		if (new_sram)
-			f3rp70_sram_put(new_sram);
-		return -ENODEV;
-	}
 	old_relay = dev->ram_relay;
 	old_reg = dev->ram_reg;
 	old_sram = dev->sram;
@@ -312,26 +293,20 @@ int __f3rp70_m3dev_driver_set_config(struct f3rp70_m3dev *dev, u32 location,
 				     u32 relay_bits, u32 register_words)
 {
 	return f3rp70_m3dev_driver_apply_config(dev, location, relay_bits,
-						register_words, true);
+						register_words);
 }
 
 int __f3rp70_m3dev_driver_get_config(struct f3rp70_m3dev *dev,
 				     struct m3dev_intnl_get_config *out)
 {
-	int ret = 0;
-
 	mutex_lock(&dev->lock);
-	if (!dev->live) {
-		ret = -ENODEV;
-	} else {
-		/* Never leak kernel pointers; libm3 refer only uses size fields. */
-		out->relay_address = 0;
-		out->relay_size = dev->layout.relay_bits;
-		out->register_address = 0;
-		out->register_size = dev->layout.register_words;
-	}
+	/* Never leak kernel pointers; libm3 refer only uses size fields. */
+	out->relay_address = 0;
+	out->relay_size = dev->layout.relay_bits;
+	out->register_address = 0;
+	out->register_size = dev->layout.register_words;
 	mutex_unlock(&dev->lock);
-	return ret;
+	return 0;
 }
 
 int __f3rp70_m3dev_driver_set_com_config(struct f3rp70_m3dev *dev,
@@ -345,26 +320,18 @@ int __f3rp70_m3dev_driver_set_com_config(struct f3rp70_m3dev *dev,
 		return ret;
 
 	mutex_lock(&dev->lock);
-	if (!dev->live)
-		ret = -ENODEV;
-	else
-		dev->shared_layout = next;
+	dev->shared_layout = next;
 	mutex_unlock(&dev->lock);
-	return ret;
+	return 0;
 }
 
 int __f3rp70_m3dev_driver_get_com_config(struct f3rp70_m3dev *dev,
 					 struct m3dev_com_config *out)
 {
-	int ret = 0;
-
 	mutex_lock(&dev->lock);
-	if (!dev->live)
-		ret = -ENODEV;
-	else
-		f3rp70_m3dev_shared_get_config(&dev->shared_layout, out);
+	f3rp70_m3dev_shared_get_config(&dev->shared_layout, out);
 	mutex_unlock(&dev->lock);
-	return ret;
+	return 0;
 }
 
 int __f3rp70_m3dev_driver_set_link_config(struct f3rp70_m3dev *dev,
@@ -377,35 +344,32 @@ int __f3rp70_m3dev_driver_set_link_config(struct f3rp70_m3dev *dev,
 	if (ret)
 		return ret;
 
+	/*
+	 * Legacy 4.14 setM3LinkDeviceConfig_k() updates only per-system
+	 * layout offsets/counts and intentionally preserves the backing
+	 * link_relay/link_reg RAM buffers so idempotent re-configuration
+	 * (e.g. multi-process restart) or adding another system does not
+	 * wipe live FL-net link data.
+	 */
 	mutex_lock(&dev->lock);
-	if (!dev->live)
-		ret = -ENODEV;
-	else
-		dev->link_layout = next;
+	dev->link_layout = next;
 	mutex_unlock(&dev->lock);
-	return ret;
+	return 0;
 }
 
 int __f3rp70_m3dev_driver_get_link_config(struct f3rp70_m3dev *dev,
 					  struct m3dev_link_config *out)
 {
-	int ret = 0;
-
 	mutex_lock(&dev->lock);
-	if (!dev->live)
-		ret = -ENODEV;
-	else
-		f3rp70_m3dev_link_get_config(&dev->link_layout, out);
+	f3rp70_m3dev_link_get_config(&dev->link_layout, out);
 	mutex_unlock(&dev->lock);
-	return ret;
+	return 0;
 }
 
 int __f3rp70_m3dev_driver_max_num(struct f3rp70_m3dev *dev,
 				  enum f3rp70_m3dev_limit_kind kind,
 				  size_t *max_num)
 {
-	int ret = 0;
-
 	switch (kind) {
 	case F3RP70_M3DEV_LIMIT_COM_REL:
 		*max_num = F3RP70_M3DEV_COM_MAX_RELAY_WORDS;
@@ -430,16 +394,14 @@ int __f3rp70_m3dev_driver_max_num(struct f3rp70_m3dev *dev,
 	}
 
 	mutex_lock(&dev->lock);
-	if (!dev->live)
-		ret = -ENODEV;
-	else if (kind == F3RP70_M3DEV_LIMIT_INTNL_REL)
+	if (kind == F3RP70_M3DEV_LIMIT_INTNL_REL)
 		*max_num = dev->layout.relay_bits / F3RP70_M3DEV_WORD_BITS;
 	else if (kind == F3RP70_M3DEV_LIMIT_INTNL_REL_B)
 		*max_num = dev->layout.relay_bits;
 	else
 		*max_num = dev->layout.register_words;
 	mutex_unlock(&dev->lock);
-	return ret;
+	return 0;
 }
 
 static int __init f3rp70_m3dev_driver_init(void)
@@ -451,14 +413,12 @@ static int __init f3rp70_m3dev_driver_init(void)
 	if (!dev)
 		return -ENOMEM;
 
-	kref_init(&dev->ref);
 	mutex_init(&dev->lock);
 	f3rp70_m3dev_driver_init_io(dev);
 
 	ret = f3rp70_m3dev_driver_apply_config(dev, F3RP70_M3DEV_LOC_RAM,
 					       F3RP70_M3DEV_DEFAULT_RELAYS,
-					       F3RP70_M3DEV_DEFAULT_REGISTERS,
-					       false);
+					       F3RP70_M3DEV_DEFAULT_REGISTERS);
 	if (ret)
 		goto err_free;
 
@@ -482,11 +442,11 @@ static int __init f3rp70_m3dev_driver_init(void)
 	if (ret)
 		goto err_release;
 
-	ret = __f3rp70_m3dev_publish(dev);
-	if (ret)
-		goto err_release;
-
-	/* Register /dev/m3dev last so init failure never races with open FDs. */
+	/*
+	 * Register /dev/m3dev as the final fallible step; __f3rp70_m3dev_publish
+	 * is infallible so there is no error rollback path after misc_register()
+	 * that could race with an open FD.
+	 */
 	dev->misc = (struct miscdevice) {
 		.minor = MISC_DYNAMIC_MINOR,
 		.name = "m3dev",
@@ -495,36 +455,34 @@ static int __init f3rp70_m3dev_driver_init(void)
 	};
 	ret = misc_register(&dev->misc);
 	if (ret)
-		goto err_unpublish;
+		goto err_release;
 
-	f3rp70_m3dev_driver_instance = dev;
+	__f3rp70_m3dev_publish(dev);
 	dev_info(dev->misc.this_device, "ready; minor=%d\n", dev->misc.minor);
 	return 0;
 
-err_unpublish:
-	__f3rp70_m3dev_unpublish(dev);
 err_release:
 	mutex_lock(&dev->lock);
 	f3rp70_m3dev_driver_release_storage(dev);
 	mutex_unlock(&dev->lock);
 err_free:
-	kref_put(&dev->ref, __f3rp70_m3dev_driver_free);
+	mutex_destroy(&dev->lock);
+	kfree(dev);
 	return ret;
 }
 
 static void __exit f3rp70_m3dev_driver_exit(void)
 {
-	struct f3rp70_m3dev *dev = f3rp70_m3dev_driver_instance;
+	struct f3rp70_m3dev *dev = __f3rp70_m3dev_unpublish();
 
 	if (!dev)
 		return;
-	f3rp70_m3dev_driver_instance = NULL;
-	__f3rp70_m3dev_unpublish(dev);
 	misc_deregister(&dev->misc);
 	mutex_lock(&dev->lock);
 	f3rp70_m3dev_driver_release_storage(dev);
 	mutex_unlock(&dev->lock);
-	kref_put(&dev->ref, __f3rp70_m3dev_driver_free);
+	mutex_destroy(&dev->lock);
+	kfree(dev);
 	pr_info("f3rp70-m3dev: removed\n");
 }
 

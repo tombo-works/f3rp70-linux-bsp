@@ -54,7 +54,7 @@ static void f3rp70_m3io_irq_log_bus_error(struct f3rp70_m3io *io,
 
 void __f3rp70_m3io_irq_mask_line_locked(struct f3rp70_m3io *io)
 {
-	if (io->irq >= 0 && io->irq_enabled) {
+	if (io->irq_enabled) {
 		disable_irq_nosync(io->irq);
 		io->irq_enabled = false;
 	}
@@ -161,21 +161,21 @@ static int f3rp70_m3io_irq_compute_mask(enum f3rp70_m3io_reg_action action,
 		if (!req->data.channel ||
 		    req->data.channel > irq_words * F3RP70_M3IO_WORD_BITS ||
 		    req->qid < 0)
-			return -EINVAL;
+			return -F3RP70_M3IO_ERR_BAD_PARAM;
 		next_mask[(req->data.channel - 1) / F3RP70_M3IO_WORD_BITS] |=
 			(u16)(1U << ((req->data.channel - 1) %
 				     F3RP70_M3IO_WORD_BITS));
 	} else if (action == F3RP70_M3IO_REG_DISABLE) {
 		if (!req->data.channel ||
 		    req->data.channel > irq_words * F3RP70_M3IO_WORD_BITS)
-			return -EINVAL;
+			return -F3RP70_M3IO_ERR_BAD_PARAM;
 		next_mask[(req->data.channel - 1) / F3RP70_M3IO_WORD_BITS] &=
 			(u16)~(1U << ((req->data.channel - 1) %
 				      F3RP70_M3IO_WORD_BITS));
 	} else {
 		for (i = irq_words; i < F3RP70_BUS_IRQ_MASK_WORDS; i++) {
 			if (req->data.mask[i])
-				return -EINVAL;
+				return -F3RP70_M3IO_ERR_BAD_PARAM;
 			next_mask[i] = 0;
 		}
 		for (i = 0; i < irq_words; i++)
@@ -192,7 +192,7 @@ static int f3rp70_m3io_irq_compute_mask(enum f3rp70_m3io_reg_action action,
 			*any_newly = true;
 	}
 	if (action == F3RP70_M3IO_REG_MASK && *active_after && req->qid < 0)
-		return -EINVAL;
+		return -F3RP70_M3IO_ERR_BAD_PARAM;
 	*next_qid = !*active_after ? -1 :
 		    action == F3RP70_M3IO_REG_DISABLE ? st->qid : req->qid;
 	return 0;
@@ -248,9 +248,6 @@ int __f3rp70_m3io_irq_configure(struct f3rp70_m3io *io,
 	if (ret)
 		return ret;
 
-	if (active_after && io->irq < 0)
-		return -EOPNOTSUPP;
-
 	ret = __f3rp70_m3io_access_prepare_module(io, req->unit, req->slot,
 						  &mod);
 	if (ret)
@@ -302,7 +299,7 @@ int __f3rp70_m3io_irq_configure(struct f3rp70_m3io *io,
 	f3rp70_m3io_irq_project_slot(io, req->unit, req->slot);
 
 	if (active_after) {
-		if (!io->irq_enabled && !io->removing && io->irq >= 0) {
+		if (!io->irq_enabled && !io->removing) {
 			io->unexpected_irqs = 0;
 			io->stray_lr_irqs = 0;
 			io->irq_enabled = true;
@@ -314,19 +311,46 @@ int __f3rp70_m3io_irq_configure(struct f3rp70_m3io *io,
 	return 0;
 }
 
-static long f3rp70_m3io_irq_msgsnd(void *context, int qid, long type,
-				   const void *text, size_t size)
+static void f3rp70_m3io_irq_deliver(struct f3rp70_m3io *io, unsigned int unit,
+				    unsigned int slot, int qid,
+				    unsigned int words, const u16 *status,
+				    const u16 *mask)
 {
-	(void)context;
-	return f3rp70_do_msgsnd(qid, type, text, size);
-}
+	unsigned int word, bit;
+	bool attempted = false;
 
-static void f3rp70_m3io_irq_send_failed(void *context, long error)
-{
-	struct f3rp70_m3io *io = context;
+	for (word = 0; word < words; word++) {
+		u16 selected = status[word] & mask[word];
 
-	f3rp70_m3io_irq_assert_err_led(io);
-	dev_warn_ratelimited(io->dev, "I/O notify msgsnd failed: %ld\n", error);
+		for (bit = 0; bit < F3RP70_M3IO_WORD_BITS; bit++) {
+			struct f3rp70_m3io_irq_message message;
+			long error;
+
+			if (!(selected & BIT(bit)))
+				continue;
+			attempted = true;
+			message = (struct f3rp70_m3io_irq_message) {
+				.unit = (s32)unit,
+				.slot = (s32)slot,
+				.channel = (s32)(word * F3RP70_M3IO_WORD_BITS +
+						 bit + 1U),
+			};
+			error = f3rp70_do_msgsnd(qid, F3RP70_M3IO_MSGTYPE,
+						 &message, sizeof(message));
+			if (error) {
+				io->counters.errcnt_io++;
+				io->counters.errcode_io = (u32)error;
+				f3rp70_m3io_irq_assert_err_led(io);
+				dev_warn_ratelimited(io->dev,
+						     "I/O notify msgsnd failed: %ld\n",
+						     error);
+			} else {
+				io->counters.sndcnt++;
+			}
+		}
+	}
+	if (!attempted)
+		io->counters.errcnt_pass++;
 }
 
 static void f3rp70_m3io_irq_silence_stray(struct f3rp70_m3io *io,
@@ -417,16 +441,7 @@ static bool f3rp70_m3io_irq_handle_slot(struct f3rp70_m3io *io,
 		.slot = slot,
 		.offset = F3RP70_M3IO_REG_CONTROL,
 	};
-	struct f3rp70_m3io_irq_event event = {
-		.qid = st->qid,
-		.unit = (s32)unit,
-		.slot = (s32)slot,
-	};
-	const struct f3rp70_m3io_irq_sender sender = {
-		.context = io,
-		.send = f3rp70_m3io_irq_msgsnd,
-		.failed = f3rp70_m3io_irq_send_failed,
-	};
+	u16 status[F3RP70_BUS_IRQ_MASK_WORDS] = { 0 };
 	u16 source_val = 0, ctrl_zero = 0;
 	u16 ack_words[F3RP70_BUS_IRQ_MASK_WORDS] = { 0 };
 	u8 ack_zero = 0;
@@ -456,7 +471,7 @@ static bool f3rp70_m3io_irq_handle_slot(struct f3rp70_m3io *io,
 	}
 
 	status_addr.offset = mod.status_offset;
-	ret = f3rp70_m3io_irq_bus_rw16(io->bus, &status_addr, event.status,
+	ret = f3rp70_m3io_irq_bus_rw16(io->bus, &status_addr, status,
 				       caps.irq_words, false);
 	if (ret) {
 		io->errcnt_bus++;
@@ -473,7 +488,7 @@ static bool f3rp70_m3io_irq_handle_slot(struct f3rp70_m3io *io,
 
 	/* Write-0-to-Clear (~status) for DIO/NDIO/SREG, or 0 for LREG (4.14). */
 	for (i = 0; i < caps.irq_words; i++)
-		ack_words[i] = caps.zero_ack ? 0U : (u16)~event.status[i];
+		ack_words[i] = caps.zero_ack ? 0U : (u16)~status[i];
 	ret = f3rp70_m3io_irq_bus_rw16(io->bus, &status_addr, ack_words,
 				       caps.irq_words, true);
 	if (ret) {
@@ -496,9 +511,8 @@ static bool f3rp70_m3io_irq_handle_slot(struct f3rp70_m3io *io,
 	if (mask_line)
 		__f3rp70_m3io_irq_mask_line_locked(io);
 
-	event.words = caps.irq_words;
-	memcpy(event.mask, st->mask, sizeof(event.mask));
-	f3rp70_m3io_irq_msg_deliver(&event, &io->counters, &sender);
+	f3rp70_m3io_irq_deliver(io, unit, slot, st->qid, caps.irq_words,
+				status, st->mask);
 	st->sndcnt += io->counters.sndcnt - before_snd;
 	f3rp70_m3io_irq_project_slot(io, unit, slot);
 	return true;
@@ -550,9 +564,12 @@ irqreturn_t __f3rp70_m3io_irq_thread(int irq, void *context)
 
 			handled = true;
 			if (unit_mask) {
+				static const char sub_msg[] =
+					"[SYSTEM] a subunit system is detected";
+
 				if (io->sram_subunit_logs <
 				    F3RP70_M3IO_SRAM_LOG_LIMIT &&
-				    f3rp70_m3io_irq_sram_log("[SYSTEM] a subunit system is detected"))
+				    f3rp70_m3io_irq_sram_log(sub_msg))
 					io->sram_subunit_logs++;
 				atomic_or((int)unit_mask,
 					  &io->pending_subunit_mask);
@@ -572,10 +589,13 @@ irqreturn_t __f3rp70_m3io_irq_thread(int irq, void *context)
 			io->stray_lr_last_time = now;
 			if (++io->stray_lr_irqs >
 			    F3RP70_M3IO_UNEXPECTED_IRQ_LIMIT) {
+				static const char unexp_msg[] =
+					"[SYSTEM] unexpected I/O interrupt is detected";
+
 				__f3rp70_m3io_irq_mask_line_locked(io);
 				f3rp70_m3io_irq_assert_err_led(io);
 				if (!io->unexpected_logged &&
-				    f3rp70_m3io_irq_sram_log("[SYSTEM] unexpected I/O interrupt is detected"))
+				    f3rp70_m3io_irq_sram_log(unexp_msg))
 					io->unexpected_logged = true;
 			}
 		}
@@ -643,7 +663,6 @@ void __f3rp70_m3io_irq_stop(struct f3rp70_m3io *io)
 	}
 	__f3rp70_m3io_irq_mask_line_locked(io);
 	mutex_unlock(&io->lock);
-	if (io->irq >= 0)
-		synchronize_irq(io->irq);
+	synchronize_irq(io->irq);
 	cancel_work_sync(&io->subunit_work);
 }

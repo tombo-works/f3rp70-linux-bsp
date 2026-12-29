@@ -93,6 +93,10 @@ int __f3rp70_m3flnet_io_flc_zero(struct f3rp70_m3flnet *flnet)
 	return -F3RP70_M3FLNET_ERR_INTERNAL_ERROR;
 }
 
+/*
+ * f3rp70-m3dev is a non-platform virtual module pinned by THIS_MODULE refcount,
+ * so a cached handle never goes stale; only lazy initial acquisition is needed.
+ */
 static int f3rp70_m3flnet_io_ensure_m3dev(struct f3rp70_m3flnet *flnet)
 {
 	if (flnet->m3dev)
@@ -100,68 +104,40 @@ static int f3rp70_m3flnet_io_ensure_m3dev(struct f3rp70_m3flnet *flnet)
 	return f3rp70_m3dev_get_active(&flnet->m3dev);
 }
 
-static bool f3rp70_m3flnet_io_retry_m3dev(struct f3rp70_m3flnet *flnet, int ret)
-{
-	if (ret != -ENODEV)
-		return false;
-	if (flnet->m3dev) {
-		f3rp70_m3dev_put(flnet->m3dev);
-		flnet->m3dev = NULL;
-	}
-	return f3rp70_m3dev_get_active(&flnet->m3dev) == 0;
-}
-
 int __f3rp70_m3flnet_io_m3dev_get_link_config_locked(struct f3rp70_m3flnet *flnet,
 						     u16 relay_cnt[F3RP70_M3DEV_LINK_SYSTEM_COUNT],
 						     u16 reg_cnt[F3RP70_M3DEV_LINK_SYSTEM_COUNT])
 {
-	unsigned int attempt;
 	int ret;
 
-	for (attempt = 0; attempt < F3RP70_M3FLNET_HANDLE_RETRIES; attempt++) {
-		if (f3rp70_m3flnet_io_ensure_m3dev(flnet))
-			return -F3RP70_M3FLNET_ERR_INTERNAL_ERROR;
-		ret = f3rp70_m3dev_get_link_config(flnet->m3dev, relay_cnt,
-						   reg_cnt);
-		if (!f3rp70_m3flnet_io_retry_m3dev(flnet, ret))
-			return ret == -ENODEV ?
-			       -F3RP70_M3FLNET_ERR_INTERNAL_ERROR : ret;
-	}
-	return -F3RP70_M3FLNET_ERR_INTERNAL_ERROR;
+	if (f3rp70_m3flnet_io_ensure_m3dev(flnet))
+		return -F3RP70_M3FLNET_ERR_INTERNAL_ERROR;
+	ret = f3rp70_m3dev_get_link_config(flnet->m3dev, relay_cnt, reg_cnt);
+	return ret == -ENODEV ? -F3RP70_M3FLNET_ERR_INTERNAL_ERROR : ret;
 }
 
 /*
  * 4.14 compatibility: NODE_READ/WRITE_COM1/2 pass through m3dev's custom
- * negative errno (-392/-393) unchanged while translating stale -ENODEV to
+ * negative errno (-392/-393) unchanged while translating -ENODEV to
  * -F3RP70_M3FLNET_ERR_INTERNAL_ERROR.
  */
 int __f3rp70_m3flnet_io_m3dev_rw_link_locked(struct f3rp70_m3flnet *flnet,
 					     bool is_reg, bool is_write,
 					     s32 no, s32 num, u16 *buf)
 {
-	unsigned int attempt;
 	int ret;
 
-	for (attempt = 0; attempt < F3RP70_M3FLNET_HANDLE_RETRIES; attempt++) {
-		if (f3rp70_m3flnet_io_ensure_m3dev(flnet))
-			return -F3RP70_M3FLNET_ERR_INTERNAL_ERROR;
-		if (is_reg && is_write)
-			ret = f3rp70_m3dev_write_link_reg(flnet->m3dev, no,
-							  num, buf);
-		else if (is_reg)
-			ret = f3rp70_m3dev_read_link_reg(flnet->m3dev, no,
-							 num, buf);
-		else if (is_write)
-			ret = f3rp70_m3dev_write_link_relay(flnet->m3dev, no,
-							    num, buf);
-		else
-			ret = f3rp70_m3dev_read_link_relay(flnet->m3dev, no,
-							   num, buf);
-		if (!f3rp70_m3flnet_io_retry_m3dev(flnet, ret))
-			return ret == -ENODEV ?
-			       -F3RP70_M3FLNET_ERR_INTERNAL_ERROR : ret;
-	}
-	return -F3RP70_M3FLNET_ERR_INTERNAL_ERROR;
+	if (f3rp70_m3flnet_io_ensure_m3dev(flnet))
+		return -F3RP70_M3FLNET_ERR_INTERNAL_ERROR;
+	if (is_reg && is_write)
+		ret = f3rp70_m3dev_write_link_reg(flnet->m3dev, no, num, buf);
+	else if (is_reg)
+		ret = f3rp70_m3dev_read_link_reg(flnet->m3dev, no, num, buf);
+	else if (is_write)
+		ret = f3rp70_m3dev_write_link_relay(flnet->m3dev, no, num, buf);
+	else
+		ret = f3rp70_m3dev_read_link_relay(flnet->m3dev, no, num, buf);
+	return ret == -ENODEV ? -F3RP70_M3FLNET_ERR_INTERNAL_ERROR : ret;
 }
 
 int __f3rp70_m3flnet_io_find_sys_locked(const struct f3rp70_m3flnet *flnet,
@@ -734,56 +710,39 @@ static int f3rp70_m3flnet_io_burst_fragmented(struct f3rp70_m3flnet *flnet,
 	return 0;
 }
 
-int __f3rp70_m3flnet_io_read_com1_locked(struct f3rp70_m3flnet *flnet,
-					 unsigned int table_no, u16 l_address,
-					 u16 l_size)
+int __f3rp70_m3flnet_io_read_com_locked(struct f3rp70_m3flnet *flnet,
+					unsigned int table_no, bool is_com2,
+					u16 address, u16 size)
 {
 	const struct f3rp70_m3flnet_mod_state *mod;
+	u32 max_words = is_com2 ? F3RP70_M3FLNET_COM2_MAX_WORDS :
+				  F3RP70_M3FLNET_COM1_MAX_WORDS;
+	unsigned int flbuf_off = is_com2 ? F3RP70_M3FLNET_FLBUF_W_RG_OFF :
+					   F3RP70_M3FLNET_FLBUF_L_RL_OFF;
+	u32 frag_off = is_com2 ? F3RP70_M3FLNET_BUFCNT_W_FRAG_OFF :
+				 F3RP70_M3FLNET_BUFCNT_L_FRAG_OFF;
 	unsigned int flc_off;
 
 	if (table_no >= flnet->modnum)
 		return -F3RP70_M3FLNET_ERR_INVALID_NUMBER;
-	if (!l_size)
+	if (!size)
 		return 0;
-	if ((u32)l_address + (u32)l_size > F3RP70_M3FLNET_COM1_MAX_WORDS)
+	if ((u32)address + (u32)size > max_words)
 		return -F3RP70_M3FLNET_ERR_ASSIGN_ERROR;
 
 	mod = &flnet->mods[table_no];
 	flc_off = f3rp70_m3flnet_table_flc_offset(table_no,
-						  F3RP70_M3FLNET_FLBUF_L_RL_OFF +
-						  (unsigned int)l_address *
+						  flbuf_off +
+						  (unsigned int)address *
 						  sizeof(u16));
-	return f3rp70_m3flnet_io_burst_fragmented(flnet, mod, mod->lwin_off,
-						  mod->lwinsiz,
+	return f3rp70_m3flnet_io_burst_fragmented(flnet, mod,
+						  is_com2 ? mod->wwin_off :
+							    mod->lwin_off,
+						  is_com2 ? mod->wwinsiz :
+							    mod->lwinsiz,
 						  (u32)mod->bufcnt_off +
-						  F3RP70_M3FLNET_BUFCNT_L_FRAG_OFF,
-						  flc_off, l_size, true);
-}
-
-int __f3rp70_m3flnet_io_read_com2_locked(struct f3rp70_m3flnet *flnet,
-					 unsigned int table_no, u16 w_address,
-					 u16 w_size)
-{
-	const struct f3rp70_m3flnet_mod_state *mod;
-	unsigned int flc_off;
-
-	if (table_no >= flnet->modnum)
-		return -F3RP70_M3FLNET_ERR_INVALID_NUMBER;
-	if (!w_size)
-		return 0;
-	if ((u32)w_address + (u32)w_size > F3RP70_M3FLNET_COM2_MAX_WORDS)
-		return -F3RP70_M3FLNET_ERR_ASSIGN_ERROR;
-
-	mod = &flnet->mods[table_no];
-	flc_off = f3rp70_m3flnet_table_flc_offset(table_no,
-						  F3RP70_M3FLNET_FLBUF_W_RG_OFF +
-						  (unsigned int)w_address *
-						  sizeof(u16));
-	return f3rp70_m3flnet_io_burst_fragmented(flnet, mod, mod->wwin_off,
-						  mod->wwinsiz,
-						  (u32)mod->bufcnt_off +
-						  F3RP70_M3FLNET_BUFCNT_W_FRAG_OFF,
-						  flc_off, w_size, true);
+						  frag_off,
+						  flc_off, size, true);
 }
 
 int __f3rp70_m3flnet_io_refresh_myinf_locked(struct f3rp70_m3flnet *flnet,

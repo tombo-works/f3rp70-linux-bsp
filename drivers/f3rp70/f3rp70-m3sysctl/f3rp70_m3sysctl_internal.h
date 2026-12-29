@@ -46,10 +46,8 @@ struct f3rp70_m3sysctl_priv {
 	struct device *api;
 	struct f3rp70_syshw *owner;
 	struct f3rp70_sram *sram;
-	/* Protects SD slot samples and polling state shared with delayed work. */
+	/* Serializes removing/sd_polling state and open/ioctl against remove(). */
 	struct mutex lock;
-	/* Serializes file open/ioctl against remove and owner teardown. */
-	struct mutex lifetime_lock;
 	struct kref ref;
 	bool removing;
 	struct miscdevice misc;

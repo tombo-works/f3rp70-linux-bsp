@@ -14,7 +14,6 @@
 #include <linux/delay.h>
 #include <linux/io.h>
 #include <linux/iopoll.h>
-#include <linux/ktime.h>
 #include <linux/module.h>
 #include <linux/of.h>
 #include <linux/platform_device.h>
@@ -93,30 +92,23 @@ static void f3rp70_rtc_driver_set_phase(const char **phase, const char *name)
 		*phase = name;
 }
 
-static bool f3rp70_rtc_driver_expired(ktime_t deadline)
-{
-	return ktime_compare(ktime_get(), deadline) >= 0;
-}
-
-static int f3rp70_rtc_driver_ready(struct f3rp70_rtc *priv, ktime_t deadline)
+static int f3rp70_rtc_driver_ready(struct f3rp70_rtc *priv)
 {
 	if (readl(priv->base + F3RP70_RTC_STATUS) & F3RP70_RTC_END)
 		return f3rp70_rtc_driver_fault(priv, -EIO);
-	if (ktime_us_delta(deadline, ktime_get()) <= 0)
-		return -ETIMEDOUT;
 	return 0;
 }
 
 /*
- * Run one PL-bridge <-> RTC-chip transaction: start command, poll END flag
- * within deadline, and acknowledge/verify END clearance. Once END is observed
- * and cleared, the hardware transfer succeeded; do not fail post-ack on RT
- * preemption so set_time cannot latch a false sticky fault.
+ * Run one PL-bridge <-> RTC-chip transaction with a dedicated per-transfer
+ * timeout: start command, poll END flag within F3RP70_RTC_TIMEOUT_US, and
+ * acknowledge/verify END clearance. Giving each transfer its own budget avoids
+ * false sticky faults when PREEMPT_RT preempts between write and verify or
+ * between FR retries while still bounding a hung hardware transfer to 100 ms.
  */
 static int f3rp70_rtc_driver_transfer(struct f3rp70_rtc *priv, u32 command,
-				      ktime_t deadline, const char **phase)
+				      const char **phase)
 {
-	s64 remaining;
 	u32 status;
 	int ret;
 
@@ -125,11 +117,9 @@ static int f3rp70_rtc_driver_transfer(struct f3rp70_rtc *priv, u32 command,
 	/* Read back CTRL to flush the posted MMIO write before polling. */
 	readl(priv->base + F3RP70_RTC_CTRL);
 	f3rp70_rtc_driver_set_phase(phase, "wait");
-	remaining = ktime_us_delta(deadline, ktime_get());
-	/* A transfer has started; still sample completion if time has run out. */
 	ret = readl_poll_timeout(priv->base + F3RP70_RTC_STATUS, status,
 				 status & F3RP70_RTC_END, F3RP70_RTC_POLL_US,
-				 remaining > 0 ? remaining : 1);
+				 F3RP70_RTC_TIMEOUT_US);
 	if (ret)
 		return f3rp70_rtc_driver_fault(priv, -ETIMEDOUT);
 
@@ -146,16 +136,15 @@ static bool f3rp70_rtc_driver_bcd_valid(u8 value)
 	       (value >> F3RP70_RTC_BCD_SHIFT) <= F3RP70_RTC_BCD_MAX;
 }
 
-static int f3rp70_rtc_driver_snapshot(struct f3rp70_rtc *priv, u8 *raw,
-				      ktime_t deadline)
+static int f3rp70_rtc_driver_snapshot(struct f3rp70_rtc *priv, u8 *raw)
 {
 	int ret;
 	int i;
 
-	ret = f3rp70_rtc_driver_ready(priv, deadline);
+	ret = f3rp70_rtc_driver_ready(priv);
 	if (ret)
 		return ret;
-	ret = f3rp70_rtc_driver_transfer(priv, F3RP70_RTC_READ, deadline, NULL);
+	ret = f3rp70_rtc_driver_transfer(priv, F3RP70_RTC_READ, NULL);
 	if (ret)
 		return ret;
 	for (i = 0; i < F3RP70_RTC_REG_COUNT; i++)
@@ -197,7 +186,7 @@ static int f3rp70_rtc_driver_decode(const u8 *raw, struct rtc_time *tm)
 }
 
 static int f3rp70_rtc_driver_read(struct f3rp70_rtc *priv, struct rtc_time *tm,
-				  ktime_t deadline, const char **reason)
+				  const char **reason)
 {
 	u8 raw[F3RP70_RTC_REG_COUNT];
 	int attempt;
@@ -207,9 +196,7 @@ static int f3rp70_rtc_driver_read(struct f3rp70_rtc *priv, struct rtc_time *tm,
 	if (priv->fault)
 		return -EIO;
 	for (attempt = 0; attempt < F3RP70_RTC_ATTEMPTS; attempt++) {
-		if (f3rp70_rtc_driver_expired(deadline))
-			return -ETIMEDOUT;
-		ret = f3rp70_rtc_driver_snapshot(priv, raw, deadline);
+		ret = f3rp70_rtc_driver_snapshot(priv, raw);
 		if (ret)
 			return ret;
 		if (raw[F3RP70_RTC_FIELD_SEC] & F3RP70_RTC_FOS) {
@@ -223,12 +210,9 @@ static int f3rp70_rtc_driver_read(struct f3rp70_rtc *priv, struct rtc_time *tm,
 		if ((raw[F3RP70_RTC_FIELD_MIN] | raw[F3RP70_RTC_FIELD_HOUR] |
 		     raw[F3RP70_RTC_FIELD_WDAY] | raw[F3RP70_RTC_FIELD_MDAY] |
 		     raw[F3RP70_RTC_FIELD_MON]) & F3RP70_RTC_BUSY) {
-			if (attempt + 1 < F3RP70_RTC_ATTEMPTS) {
-				if (f3rp70_rtc_driver_expired(deadline))
-					return -ETIMEDOUT;
+			if (attempt + 1 < F3RP70_RTC_ATTEMPTS)
 				usleep_range(F3RP70_RTC_BUSY_MIN_US,
 					     F3RP70_RTC_BUSY_MAX_US);
-			}
 			continue;
 		}
 		ret = f3rp70_rtc_driver_decode(raw, tm);
@@ -245,10 +229,7 @@ static int f3rp70_rtc_driver_read_time(struct device *dev, struct rtc_time *tm)
 	const char *reason;
 	int ret;
 
-	ret = f3rp70_rtc_driver_read(priv, tm,
-				     ktime_add_us(ktime_get(),
-						  F3RP70_RTC_TIMEOUT_US),
-				     &reason);
+	ret = f3rp70_rtc_driver_read(priv, tm, &reason);
 	if (ret)
 		dev_err_ratelimited(dev,
 				    "RTC read failed: %d (bridge fault %d)%s\n",
@@ -281,8 +262,7 @@ static int f3rp70_rtc_driver_encode(struct rtc_time *tm, u8 *raw,
 	return 0;
 }
 
-static int f3rp70_rtc_driver_verify(struct device *dev, time64_t expected,
-				    ktime_t deadline)
+static int f3rp70_rtc_driver_verify(struct device *dev, time64_t expected)
 {
 	struct f3rp70_rtc *priv = dev_get_drvdata(dev);
 	struct rtc_time actual;
@@ -291,7 +271,7 @@ static int f3rp70_rtc_driver_verify(struct device *dev, time64_t expected,
 	time64_t seconds;
 	int ret;
 
-	ret = f3rp70_rtc_driver_read(priv, &actual, deadline, &reason);
+	ret = f3rp70_rtc_driver_read(priv, &actual, &reason);
 	if (ret) {
 		dev_err_ratelimited(dev, "RTC set readback failed: %d%s\n",
 				    ret, reason);
@@ -309,7 +289,6 @@ static int f3rp70_rtc_driver_verify(struct device *dev, time64_t expected,
 static int f3rp70_rtc_driver_set_time(struct device *dev, struct rtc_time *tm)
 {
 	struct f3rp70_rtc *priv = dev_get_drvdata(dev);
-	ktime_t deadline = ktime_add_us(ktime_get(), F3RP70_RTC_TIMEOUT_US);
 	const char *phase = "prepare";
 	struct rtc_time value = *tm;
 	time64_t seconds;
@@ -324,25 +303,20 @@ static int f3rp70_rtc_driver_set_time(struct device *dev, struct rtc_time *tm)
 		ret = -EIO;
 		goto out;
 	}
-	ret = f3rp70_rtc_driver_ready(priv, deadline);
+	ret = f3rp70_rtc_driver_ready(priv);
 	if (ret)
 		goto out;
 	for (i = 0; i < F3RP70_RTC_REG_COUNT; i++)
 		writel(raw[i], priv->base + F3RP70_RTC_WR_SEC +
 		       i * F3RP70_RTC_REG_STRIDE);
-	if (f3rp70_rtc_driver_expired(deadline)) {
-		ret = -ETIMEDOUT;
-		goto out;
-	}
 	/*
 	 * Once a write transfer starts, any transfer or readback failure leaves
 	 * the RTC chip state uncertain; latch a sticky bridge fault.
 	 */
-	ret = f3rp70_rtc_driver_transfer(priv, F3RP70_RTC_WRITE, deadline,
-					 &phase);
+	ret = f3rp70_rtc_driver_transfer(priv, F3RP70_RTC_WRITE, &phase);
 	if (!ret) {
 		phase = "verify";
-		ret = f3rp70_rtc_driver_verify(dev, seconds, deadline);
+		ret = f3rp70_rtc_driver_verify(dev, seconds);
 	}
 	if (ret)
 		f3rp70_rtc_driver_fault(priv, ret);
@@ -366,14 +340,12 @@ static int f3rp70_rtc_driver_probe(struct platform_device *pdev)
 	struct f3rp70_rtc *priv;
 	struct rtc_time tm;
 	const char *reason;
-	unsigned int last_reg;
 	bool initial_invalid;
 	int ret;
 
-	if (!IS_ENABLED(CONFIG_RTC_CLASS) ||
-	    IS_ENABLED(CONFIG_RTC_INTF_DEV_UIE_EMUL))
+	if (IS_ENABLED(CONFIG_RTC_INTF_DEV_UIE_EMUL))
 		return dev_err_probe(dev, -EINVAL,
-				     "requires RTC_CLASS without UIE emulation\n");
+				     "UIE emulation is unsupported\n");
 	if (device_property_present(dev, "start-year"))
 		return dev_err_probe(dev, -EINVAL,
 				     "start-year would change legacy year interpretation\n");
@@ -381,8 +353,7 @@ static int f3rp70_rtc_driver_probe(struct platform_device *pdev)
 	if (!priv)
 		return -ENOMEM;
 	res = platform_get_resource(pdev, IORESOURCE_MEM, 0);
-	last_reg = allow_set_time ? F3RP70_RTC_WR_YEAR : F3RP70_RTC_RD_YEAR;
-	if (!res || resource_size(res) < last_reg + sizeof(u32))
+	if (!res || resource_size(res) < F3RP70_RTC_WR_YEAR + sizeof(u32))
 		return dev_err_probe(dev, -EINVAL, "missing or short RTC resource\n");
 	priv->base = devm_ioremap_resource(dev, res);
 	if (IS_ERR(priv->base))
@@ -395,10 +366,7 @@ static int f3rp70_rtc_driver_probe(struct platform_device *pdev)
 		return dev_err_probe(dev, -EIO, "RTC clock readback mismatch\n");
 
 	/* Probe bridge health before publishing /dev/rtc0; keep invalid time registerable. */
-	ret = f3rp70_rtc_driver_read(priv, &tm,
-				     ktime_add_us(ktime_get(),
-						  F3RP70_RTC_TIMEOUT_US),
-				     &reason);
+	ret = f3rp70_rtc_driver_read(priv, &tm, &reason);
 	if (ret && ret != -EINVAL)
 		return dev_err_probe(dev, ret,
 				     "initial RTC read failed (bridge fault %d)%s\n",

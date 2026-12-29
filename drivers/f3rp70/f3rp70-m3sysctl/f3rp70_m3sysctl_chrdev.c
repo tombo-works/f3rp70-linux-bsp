@@ -107,16 +107,16 @@ static noinline long f3rp70_m3sysctl_chrdev_show_reg(struct f3rp70_m3sysctl_priv
 	u64 brm_base = 0;
 	int ret;
 
-	mutex_lock(&priv->lifetime_lock);
+	mutex_lock(&priv->lock);
 	if (priv->removing) {
-		mutex_unlock(&priv->lifetime_lock);
+		mutex_unlock(&priv->lock);
 		return -ENODEV;
 	}
 	ret = f3rp70_syshw_get_brm_phys_base(priv->owner, &brm_base);
 	if (!ret)
 		ret = f3rp70_syshw_read_brm(priv->owner, brm);
 	dev = priv->dev;
-	mutex_unlock(&priv->lifetime_lock);
+	mutex_unlock(&priv->lock);
 
 	/*
 	 * Boards without a DT "brm" region report -EOPNOTSUPP; legacy 4.14
@@ -140,12 +140,12 @@ f3rp70_m3sysctl_chrdev_log_add(struct f3rp70_m3sysctl_priv *priv,
 	if (copy_from_user(logmsg, (void __user *)arg, sizeof(logmsg)))
 		return -EFAULT;
 
-	mutex_lock(&priv->lifetime_lock);
+	mutex_lock(&priv->lock);
 	if (priv->removing || !priv->sram)
 		ret = -ENODEV;
 	else
 		ret = f3rp70_sram_log_add(priv->sram, logmsg);
-	mutex_unlock(&priv->lifetime_lock);
+	mutex_unlock(&priv->lock);
 	return ret;
 }
 
@@ -265,14 +265,14 @@ static int f3rp70_m3sysctl_chrdev_open(struct inode *inode, struct file *file)
 		container_of(misc, struct f3rp70_m3sysctl_priv, misc);
 	int ret = 0;
 
-	mutex_lock(&priv->lifetime_lock);
+	mutex_lock(&priv->lock);
 	if (priv->removing) {
 		ret = -ENODEV;
 	} else {
 		kref_get(&priv->ref);
 		file->private_data = priv;
 	}
-	mutex_unlock(&priv->lifetime_lock);
+	mutex_unlock(&priv->lock);
 	return ret;
 }
 
@@ -296,19 +296,19 @@ static long f3rp70_m3sysctl_chrdev_ioctl(struct file *file, unsigned int cmd, un
 	if (cmd == M3SC_LOG_ADD)
 		return f3rp70_m3sysctl_chrdev_log_add(priv, arg);
 
-	/* Keep all copy_{from,to}_user() strictly outside priv->lifetime_lock. */
+	/* Keep all copy_{from,to}_user() strictly outside priv->lock. */
 	if (f3rp70_m3sysctl_chrdev_cmd_reads_user(cmd) &&
 	    copy_from_user(&data, (void __user *)arg, sizeof(data)))
 		return -EFAULT;
 
 	writes_user = f3rp70_m3sysctl_chrdev_cmd_writes_user(cmd);
 
-	mutex_lock(&priv->lifetime_lock);
+	mutex_lock(&priv->lock);
 	if (priv->removing)
 		ret = -ENODEV;
 	else
 		ret = f3rp70_m3sysctl_chrdev_ioctl_locked(priv, cmd, &data);
-	mutex_unlock(&priv->lifetime_lock);
+	mutex_unlock(&priv->lock);
 
 	if (!ret && writes_user &&
 	    copy_to_user((void __user *)arg, &data, sizeof(data)))

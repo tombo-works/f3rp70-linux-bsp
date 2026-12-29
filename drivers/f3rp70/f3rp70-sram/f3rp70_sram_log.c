@@ -45,6 +45,11 @@ void __f3rp70_sram_log_init_io(struct f3rp70_sram *sram)
 	sram->log_io.fill = f3rp70_sram_log_fill_io;
 }
 
+/*
+ * Defer ring initialization until the first log access so probe() never
+ * overwrites battery-dead uninitialized SRAM with 0xff before diagnostics can
+ * dump its raw contents.
+ */
 static int f3rp70_sram_log_ensure_initialized(struct f3rp70_sram *sram)
 {
 	int ret;

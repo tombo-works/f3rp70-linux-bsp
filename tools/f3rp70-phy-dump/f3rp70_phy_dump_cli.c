@@ -5,7 +5,6 @@
 #include <errno.h>
 #include <limits.h>
 #include <linux/mii.h>
-#include <stdarg.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -16,53 +15,6 @@
 #include <unistd.h>
 
 #include "f3rp70_phy_dump_internal.h"
-
-#define F3RP70_PHY_DUMP_REPORT_INIT_CAP	4096U
-
-struct f3rp70_phy_dump_buf {
-	char *data;
-	size_t len;
-	size_t cap;
-};
-
-static int __attribute__((format(printf, 2, 3)))
-f3rp70_phy_dump_cli_append(struct f3rp70_phy_dump_buf *buf,
-			   const char *fmt, ...)
-{
-	va_list args, copy;
-	int needed;
-
-	va_start(args, fmt);
-	va_copy(copy, args);
-	needed = vsnprintf(buf->data ? buf->data + buf->len : NULL,
-			   buf->cap > buf->len ? buf->cap - buf->len : 0,
-			   fmt, args);
-	va_end(args);
-	if (needed < 0) {
-		va_end(copy);
-		return -EINVAL;
-	}
-
-	if (buf->len + (size_t)needed + 1 > buf->cap) {
-		size_t next_cap = buf->cap ? buf->cap * 2 : F3RP70_PHY_DUMP_REPORT_INIT_CAP;
-		char *grown;
-
-		while (next_cap < buf->len + (size_t)needed + 1)
-			next_cap *= 2;
-		grown = realloc(buf->data, next_cap);
-		if (!grown) {
-			va_end(copy);
-			return -ENOMEM;
-		}
-		buf->data = grown;
-		buf->cap = next_cap;
-		vsnprintf(buf->data + buf->len, buf->cap - buf->len, fmt, copy);
-	}
-	va_end(copy);
-
-	buf->len += (size_t)needed;
-	return 0;
-}
 
 static void f3rp70_phy_dump_cli_show_help(const struct f3rp70_phy_dump_env *env,
 					  FILE *out)
@@ -176,7 +128,7 @@ static int f3rp70_phy_dump_cli_set_oom(char *errbuf, size_t errbuf_size)
 
 static int f3rp70_phy_dump_cli_collect_c22(const struct f3rp70_phy_dump_args *args,
 					   const struct f3rp70_phy_dump_ifinfo *info,
-					   struct f3rp70_phy_dump_buf *report,
+					   FILE *report,
 					   unsigned int *value_count,
 					   char *errbuf, size_t errbuf_size)
 {
@@ -206,11 +158,9 @@ static int f3rp70_phy_dump_cli_collect_c22(const struct f3rp70_phy_dump_args *ar
 				 info->name);
 			return -EIO;
 		}
-		if (f3rp70_phy_dump_cli_append(report,
-					       "interface.%s.phy.c22.%s=0x%04x\n",
-					       info->name,
-					       f3rp70_phy_dump_args_c22_list[i].name,
-					       raw))
+		if (fprintf(report, "interface.%s.phy.c22.%s=0x%04x\n",
+			    info->name, f3rp70_phy_dump_args_c22_list[i].name,
+			    raw) < 0)
 			return f3rp70_phy_dump_cli_set_oom(errbuf, errbuf_size);
 		(*value_count)++;
 	}
@@ -220,7 +170,7 @@ static int f3rp70_phy_dump_cli_collect_c22(const struct f3rp70_phy_dump_args *ar
 static int f3rp70_phy_dump_cli_collect_mmd(const struct f3rp70_phy_dump_env *env,
 					   const struct f3rp70_phy_dump_args *args,
 					   const struct f3rp70_phy_dump_ifinfo *info,
-					   struct f3rp70_phy_dump_buf *report,
+					   FILE *report,
 					   unsigned int *value_count,
 					   char *errbuf, size_t errbuf_size)
 {
@@ -229,23 +179,19 @@ static int f3rp70_phy_dump_cli_collect_mmd(const struct f3rp70_phy_dump_env *env
 
 	if (__f3rp70_phy_dump_io_read_mmd(env, info, &mmd, errbuf, errbuf_size))
 		return -EIO;
-	if (f3rp70_phy_dump_cli_append(report,
-				       "interface.%s.phy.mmd.snapshot_start_boottime_ns=%llu\n"
-				       "interface.%s.phy.mmd.snapshot_end_boottime_ns=%llu\n",
-				       info->name,
-				       (unsigned long long)mmd.start_boottime_ns,
-				       info->name,
-				       (unsigned long long)mmd.end_boottime_ns))
+	if (fprintf(report,
+		    "interface.%s.phy.mmd.snapshot_start_boottime_ns=%llu\n"
+		    "interface.%s.phy.mmd.snapshot_end_boottime_ns=%llu\n",
+		    info->name, (unsigned long long)mmd.start_boottime_ns,
+		    info->name, (unsigned long long)mmd.end_boottime_ns) < 0)
 		return f3rp70_phy_dump_cli_set_oom(errbuf, errbuf_size);
 	for (i = 0; i < F3RP70_PHY_DUMP_MMD_VALUE_COUNT; i++) {
 		if (!f3rp70_phy_dump_args_want_mmd(args, i))
 			continue;
-		if (f3rp70_phy_dump_cli_append(report,
-					       "interface.%s.phy.mmd.%02x:%02x=0x%04x\n",
-					       info->name,
-					       f3rp70_phy_dump_args_mmd_list[i].devad,
-					       f3rp70_phy_dump_args_mmd_list[i].reg,
-					       mmd.values[i].value))
+		if (fprintf(report, "interface.%s.phy.mmd.%02x:%02x=0x%04x\n",
+			    info->name, f3rp70_phy_dump_args_mmd_list[i].devad,
+			    f3rp70_phy_dump_args_mmd_list[i].reg,
+			    mmd.values[i].value) < 0)
 			return f3rp70_phy_dump_cli_set_oom(errbuf, errbuf_size);
 		(*value_count)++;
 	}
@@ -253,7 +199,7 @@ static int f3rp70_phy_dump_cli_collect_mmd(const struct f3rp70_phy_dump_env *env
 }
 
 static int f3rp70_phy_dump_cli_collect_link(const struct f3rp70_phy_dump_ifinfo *info,
-					    struct f3rp70_phy_dump_buf *report,
+					    FILE *report,
 					    char *errbuf, size_t errbuf_size)
 {
 	struct f3rp70_phy_dump_link_info link;
@@ -267,15 +213,15 @@ static int f3rp70_phy_dump_cli_collect_link(const struct f3rp70_phy_dump_ifinfo 
 			 (unsigned int)link.speed);
 	else
 		snprintf(speed_text, sizeof(speed_text), "unknown");
-	if (f3rp70_phy_dump_cli_append(report,
-				       "interface.%s.link.detected=%s\n"
-				       "interface.%s.link.speed=%s\n"
-				       "interface.%s.link.duplex=%s\n"
-				       "interface.%s.link.autoneg=%s\n",
-				       info->name, link.detected ? "yes" : "no",
-				       info->name, speed_text,
-				       info->name, link.duplex,
-				       info->name, link.autoneg))
+	if (fprintf(report,
+		    "interface.%s.link.detected=%s\n"
+		    "interface.%s.link.speed=%s\n"
+		    "interface.%s.link.duplex=%s\n"
+		    "interface.%s.link.autoneg=%s\n",
+		    info->name, link.detected ? "yes" : "no",
+		    info->name, speed_text,
+		    info->name, link.duplex,
+		    info->name, link.autoneg) < 0)
 		return f3rp70_phy_dump_cli_set_oom(errbuf, errbuf_size);
 	return 0;
 }
@@ -283,33 +229,33 @@ static int f3rp70_phy_dump_cli_collect_link(const struct f3rp70_phy_dump_ifinfo 
 static int f3rp70_phy_dump_cli_collect_iface(const struct f3rp70_phy_dump_env *env,
 					     const struct f3rp70_phy_dump_args *args,
 					     const struct f3rp70_phy_dump_ifinfo *info,
-					     struct f3rp70_phy_dump_buf *report,
+					     FILE *report,
 					     unsigned int *value_count,
 					     char *errbuf, size_t errbuf_size)
 {
 	int ret;
 
-	if (f3rp70_phy_dump_cli_append(report,
-				       "interface.%s.name=%s\n"
-				       "interface.%s.ifindex=%u\n"
-				       "interface.%s.mac=%s\n"
-				       "interface.%s.operstate=%s\n"
-				       "interface.%s.phy.bus=%s\n"
-				       "interface.%s.phy.address=%u\n"
-				       "interface.%s.phy.driver=%s\n"
-				       "interface.%s.phy.id=%s\n"
-				       "interface.%s.phy.revision=%u\n"
-				       "interface.%s.phy.interface=%s\n",
-				       info->name, info->name,
-				       info->name, (unsigned int)info->ifindex,
-				       info->name, info->mac,
-				       info->name, info->operstate,
-				       info->name, info->phy_bus,
-				       info->name, (unsigned int)info->phy_addr,
-				       info->name, info->phy_driver,
-				       info->name, info->phy_id_text,
-				       info->name, (unsigned int)(info->phy_id & 0xfU),
-				       info->name, info->phy_interface))
+	if (fprintf(report,
+		    "interface.%s.name=%s\n"
+		    "interface.%s.ifindex=%u\n"
+		    "interface.%s.mac=%s\n"
+		    "interface.%s.operstate=%s\n"
+		    "interface.%s.phy.bus=%s\n"
+		    "interface.%s.phy.address=%u\n"
+		    "interface.%s.phy.driver=%s\n"
+		    "interface.%s.phy.id=%s\n"
+		    "interface.%s.phy.revision=%u\n"
+		    "interface.%s.phy.interface=%s\n",
+		    info->name, info->name,
+		    info->name, (unsigned int)info->ifindex,
+		    info->name, info->mac,
+		    info->name, info->operstate,
+		    info->name, info->phy_bus,
+		    info->name, (unsigned int)info->phy_addr,
+		    info->name, info->phy_driver,
+		    info->name, info->phy_id_text,
+		    info->name, (unsigned int)(info->phy_id & 0xfU),
+		    info->name, info->phy_interface) < 0)
 		return f3rp70_phy_dump_cli_set_oom(errbuf, errbuf_size);
 
 	ret = f3rp70_phy_dump_cli_collect_c22(args, info, report, value_count,
@@ -323,13 +269,12 @@ static int f3rp70_phy_dump_cli_collect_iface(const struct f3rp70_phy_dump_env *e
 		if (__f3rp70_phy_dump_io_read_converter(env, info, &conv,
 							errbuf, errbuf_size))
 			return -EIO;
-		if (f3rp70_phy_dump_cli_append(report,
-					       "interface.%s.converter.bus=%s\n"
-					       "interface.%s.converter.%u.10=0x%04x\n",
-					       info->name, conv.bus_id,
-					       info->name,
-					       (unsigned int)conv.converter_addr,
-					       conv.value))
+		if (fprintf(report,
+			    "interface.%s.converter.bus=%s\n"
+			    "interface.%s.converter.%u.10=0x%04x\n",
+			    info->name, conv.bus_id,
+			    info->name, (unsigned int)conv.converter_addr,
+			    conv.value) < 0)
 			return f3rp70_phy_dump_cli_set_oom(errbuf, errbuf_size);
 		(*value_count)++;
 	}
@@ -353,7 +298,9 @@ static int f3rp70_phy_dump_cli_run(const struct f3rp70_phy_dump_env *env,
 {
 	struct f3rp70_phy_dump_args args;
 	struct f3rp70_phy_dump_ifinfo infos[F3RP70_PHY_DUMP_MAX_IFACES];
-	struct f3rp70_phy_dump_buf report = { 0 };
+	char *report_data = NULL;
+	size_t report_len = 0;
+	FILE *report = NULL;
 	struct utsname uts;
 	struct timespec now;
 	struct tm tm_utc;
@@ -423,37 +370,51 @@ static int f3rp70_phy_dump_cli_run(const struct f3rp70_phy_dump_env *env,
 		return 1;
 	}
 
-	if (f3rp70_phy_dump_cli_append(&report,
-				       "meta.format=f3rp70-phy-dump-v2\n"
-				       "meta.snapshot_atomic=false\n"
-				       "meta.snapshot_note=Values are not an atomic snapshot taken at a single instant\n"
-				       "meta.timestamp_utc=%s\n"
-				       "meta.uptime_seconds=%s\n"
-				       "meta.kernel_release=%s\n"
-				       "meta.excluded_registers=C22:01,06,07,08,0a,0c,0d,0e,11,12,13,15,1b,1f;MMD:01:5a,02:00,02:10+,1c:04\n",
-				       timestamp, uptime, uts.release)) {
+	report = open_memstream(&report_data, &report_len);
+	if (!report) {
+		fprintf(err, "f3rp70-phy-dump: out of memory\n");
+		return 1;
+	}
+
+	if (fprintf(report,
+		    "meta.format=f3rp70-phy-dump-v2\n"
+		    "meta.snapshot_atomic=false\n"
+		    "meta.snapshot_note=Values are not an atomic snapshot taken at a single instant\n"
+		    "meta.timestamp_utc=%s\n"
+		    "meta.uptime_seconds=%s\n"
+		    "meta.kernel_release=%s\n"
+		    "meta.excluded_registers=C22:01,06,07,08,0a,0c,0d,0e,11,12,13,15,1b,1f;MMD:01:5a,02:00,02:10+,1c:04\n",
+		    timestamp, uptime, uts.release) < 0) {
 		fprintf(err, "f3rp70-phy-dump: out of memory\n");
 		goto out_free;
 	}
 
 	for (i = 0; i < args.iface_count; i++) {
 		if (f3rp70_phy_dump_cli_collect_iface(env, &args, &infos[i],
-						      &report, &value_count,
+						      report, &value_count,
 						      errbuf, sizeof(errbuf))) {
 			fprintf(err, "f3rp70-phy-dump: %s\n", errbuf);
 			goto out_free;
 		}
 	}
 
-	if (f3rp70_phy_dump_cli_append(&report,
-				       "meta.raw_register_count=%u\n"
-				       "meta.complete=true\n",
-				       value_count)) {
+	if (fprintf(report,
+		    "meta.raw_register_count=%u\n"
+		    "meta.complete=true\n",
+		    value_count) < 0 ||
+	    ferror(report)) {
 		fprintf(err, "f3rp70-phy-dump: out of memory\n");
 		goto out_free;
 	}
 
-	if (fwrite(report.data, 1, report.len, out) != report.len ||
+	if (fclose(report) != 0) {
+		report = NULL;
+		fprintf(err, "f3rp70-phy-dump: out of memory\n");
+		goto out_free;
+	}
+	report = NULL;
+
+	if (fwrite(report_data, 1, report_len, out) != report_len ||
 	    fflush(out) != 0 || ferror(out)) {
 		fprintf(err, "f3rp70-phy-dump: failed to write report to stdout\n");
 		goto out_free;
@@ -461,7 +422,9 @@ static int f3rp70_phy_dump_cli_run(const struct f3rp70_phy_dump_env *env,
 
 	rc = 0;
 out_free:
-	free(report.data);
+	if (report)
+		fclose(report);
+	free(report_data);
 	return rc;
 }
 

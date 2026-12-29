@@ -84,8 +84,7 @@ void __f3rp70_sram_put_internal(struct f3rp70_sram *sram)
 int f3rp70_sram_user_read(struct f3rp70_sram *sram, size_t offset,
 			  void *buffer, size_t length)
 {
-	size_t retlen = 0;
-	int ret;
+	int ret = 0;
 
 	if (!sram || (length && !buffer))
 		return -EINVAL;
@@ -96,10 +95,9 @@ int f3rp70_sram_user_read(struct f3rp70_sram *sram, size_t offset,
 	mutex_lock(&sram->lock);
 	if (!sram->live)
 		ret = -ENODEV;
-	else
-		ret = f3rp70_sram_user_area_read(&sram->user_area_io,
-						 (s64)offset, length, &retlen,
-						 buffer);
+	else if (length)
+		memcpy_fromio(buffer, (u8 __iomem *)sram->sram_base + offset,
+			      length);
 	mutex_unlock(&sram->lock);
 	return ret;
 }
@@ -108,8 +106,7 @@ EXPORT_SYMBOL_GPL(f3rp70_sram_user_read);
 int f3rp70_sram_user_write(struct f3rp70_sram *sram, size_t offset,
 			   const void *buffer, size_t length)
 {
-	size_t retlen = 0;
-	int ret;
+	int ret = 0;
 
 	if (!sram || (length && !buffer))
 		return -EINVAL;
@@ -120,10 +117,9 @@ int f3rp70_sram_user_write(struct f3rp70_sram *sram, size_t offset,
 	mutex_lock(&sram->lock);
 	if (!sram->live)
 		ret = -ENODEV;
-	else
-		ret = f3rp70_sram_user_area_write(&sram->user_area_io,
-						  (s64)offset, length, &retlen,
-						  buffer);
+	else if (length)
+		memcpy_toio((u8 __iomem *)sram->sram_base + offset, buffer,
+			    length);
 	mutex_unlock(&sram->lock);
 	return ret;
 }
@@ -181,7 +177,7 @@ int __f3rp70_sram_publish(struct f3rp70_sram *sram)
 		return -EBUSY;
 	}
 	mutex_lock(&sram->lock);
-	sram->live = true;
+	WRITE_ONCE(sram->live, true);
 	mutex_unlock(&sram->lock);
 	f3rp70_sram_registered = sram;
 	mutex_unlock(&f3rp70_sram_registry_lock);
@@ -194,8 +190,7 @@ void __f3rp70_sram_unpublish(struct f3rp70_sram *sram)
 	if (f3rp70_sram_registered == sram)
 		f3rp70_sram_registered = NULL;
 	mutex_lock(&sram->lock);
-	WRITE_ONCE(sram->accepting_mtd, false);
-	sram->live = false;
+	WRITE_ONCE(sram->live, false);
 	mutex_unlock(&sram->lock);
 	mutex_unlock(&f3rp70_sram_registry_lock);
 }

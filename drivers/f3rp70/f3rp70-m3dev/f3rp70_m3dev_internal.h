@@ -6,7 +6,6 @@
 
 #include <linux/build_bug.h>
 #include <linux/fs.h>
-#include <linux/kref.h>
 #include <linux/miscdevice.h>
 #include <linux/mutex.h>
 
@@ -48,8 +47,6 @@ enum f3rp70_m3dev_limit_kind {
 struct f3rp70_m3dev {
 	/* Serializes table layout, RAM buffers, SRAM/bus handles, and R/W ops. */
 	struct mutex lock;
-	struct kref ref;
-	bool live;
 	struct miscdevice misc;
 	struct f3rp70_m3dev_table_layout layout;
 	struct f3rp70_m3dev_table_io io;
@@ -66,9 +63,8 @@ struct f3rp70_m3dev {
 
 extern const struct file_operations __f3rp70_m3dev_chrdev_fops;
 
-void __f3rp70_m3dev_driver_free(struct kref *ref);
-int __f3rp70_m3dev_publish(struct f3rp70_m3dev *dev);
-void __f3rp70_m3dev_unpublish(struct f3rp70_m3dev *dev);
+void __f3rp70_m3dev_publish(struct f3rp70_m3dev *dev);
+struct f3rp70_m3dev *__f3rp70_m3dev_unpublish(void);
 
 int __f3rp70_m3dev_driver_set_config(struct f3rp70_m3dev *dev, u32 location,
 				     u32 relay_bits, u32 register_words);

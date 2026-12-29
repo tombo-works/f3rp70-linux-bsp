@@ -144,6 +144,7 @@ static int f3rp70_m3flnet_chrdev_refresh_start(struct f3rp70_m3flnet *flnet,
 					       bool ms_mode, unsigned long arg)
 {
 	s32 period;
+	bool wake = false;
 
 	if (copy_from_user(&period, (const void __user *)arg, sizeof(period)))
 		return -F3RP70_M3FLNET_ERR_INTERNAL_ERROR;
@@ -151,13 +152,100 @@ static int f3rp70_m3flnet_chrdev_refresh_start(struct f3rp70_m3flnet *flnet,
 	period = __f3rp70_m3flnet_refresh_clamp_period(period, ms_mode);
 
 	mutex_lock(&flnet->status_lock);
-	flnet->ticks = period;
-	flnet->ms_mode = ms_mode;
+	if (flnet->ticks != period || flnet->ms_mode != ms_mode) {
+		flnet->ticks = period;
+		flnet->ms_mode = ms_mode;
+		WRITE_ONCE(flnet->period_gen, flnet->period_gen + 1U);
+		wake = true;
+	}
 	if (!flnet->started) {
 		WRITE_ONCE(flnet->started, true);
-		wake_up(&flnet->start_wq);
+		wake = true;
 	}
 	mutex_unlock(&flnet->status_lock);
+	if (wake)
+		wake_up(&flnet->start_wq);
+	return 0;
+}
+
+/* Drain one non-target data node from the FL-net receive queue under op_lock. */
+static int f3rp70_m3flnet_chrdev_skip_node_locked(struct f3rp70_m3flnet *flnet,
+						  unsigned int table_no,
+						  u16 node)
+{
+	const struct f3rp70_m3flnet_mod_state *mod = &flnet->mods[table_no];
+	struct f3rp70_m3flnet_stninf stn;
+	int ret;
+
+	ret = __f3rp70_m3flnet_io_read_stninf_locked(flnet, table_no, node,
+						     &stn);
+	if (ret)
+		return ret;
+	if (__f3rp70_m3flnet_io_sprdend_on_locked(flnet, mod))
+		return -F3RP70_M3FLNET_ERR_IOBUS_ERROR;
+	if (f3rp70_m3flnet_table_stn_within_bounds(node, &stn,
+						   F3RP70_M3FLNET_COM1_MAX_WORDS,
+						   F3RP70_M3FLNET_COM2_MAX_WORDS))
+		__f3rp70_m3flnet_io_cache_stninf_locked(flnet, table_no, node,
+							&stn);
+	return 0;
+}
+
+/* Fetch matched node's COM1/COM2 payload via FLC DMA and DPRAM under op_lock. */
+static int f3rp70_m3flnet_chrdev_fetch_com_locked(struct f3rp70_m3flnet *flnet,
+						  unsigned int table_no,
+						  const struct f3rp70_m3flnet_read_com *req,
+						  const struct f3rp70_m3flnet_stninf *stn,
+						  bool is_com2,
+						  unsigned int max_words,
+						  u16 *kbuf, u16 *rd_num_out)
+{
+	const struct f3rp70_m3flnet_mod_state *mod = &flnet->mods[table_no];
+	u16 addr_off = is_com2 ? stn->w_address : stn->l_address;
+	u16 sz = is_com2 ? stn->w_size : stn->l_size;
+	unsigned int flc_member = is_com2 ?
+		F3RP70_M3FLNET_FLBUF_W_RG_OFF :
+		F3RP70_M3FLNET_FLBUF_L_RL_OFF;
+	u16 rd_num;
+	int ret;
+
+	/* Direct HW read validates against FLC bounds, not m3dev config. */
+	if (sz && ((u32)addr_off + (u32)sz > max_words)) {
+		if (__f3rp70_m3flnet_io_sprdend_on_locked(flnet, mod))
+			return -F3RP70_M3FLNET_ERR_IOBUS_ERROR;
+		return -F3RP70_M3FLNET_ERR_ASSIGN_ERROR;
+	}
+
+	ret = __f3rp70_m3flnet_io_read_com_locked(flnet, table_no, is_com2,
+						  addr_off, sz);
+
+	if (__f3rp70_m3flnet_io_sprdend_on_locked(flnet, mod) && !ret)
+		ret = -F3RP70_M3FLNET_ERR_IOBUS_ERROR;
+	if (ret)
+		return ret;
+
+	if (f3rp70_m3flnet_table_stn_within_bounds(req->node, stn,
+						   F3RP70_M3FLNET_COM1_MAX_WORDS,
+						   F3RP70_M3FLNET_COM2_MAX_WORDS))
+		__f3rp70_m3flnet_io_cache_stninf_locked(flnet, table_no,
+							req->node, stn);
+
+	/* Fixes legacy 4.14 readFLCom2_k bug (used l_size instead of w_size). */
+	rd_num = (u16)min_t(u32, sz, req->num);
+	if (rd_num) {
+		unsigned int flc_off =
+			f3rp70_m3flnet_table_flc_offset(table_no,
+							flc_member +
+							(unsigned int)addr_off *
+							sizeof(u16));
+
+		ret = __f3rp70_m3flnet_io_flc_read(flnet, flc_off, kbuf,
+						   rd_num);
+		if (ret)
+			return ret;
+	}
+
+	*rd_num_out = rd_num;
 	return 0;
 }
 
@@ -227,28 +315,20 @@ static int f3rp70_m3flnet_chrdev_read_com(struct f3rp70_m3flnet *flnet,
 		if (next_node >= F3RP70_M3FLNET_MIN_NODE &&
 		    next_node <= F3RP70_M3FLNET_MAX_NODES) {
 			drained++;
-			ret = __f3rp70_m3flnet_io_read_stninf_locked(flnet,
-								     (unsigned int)table_no,
-								     next_node,
-								     &stn);
-			if (ret)
-				goto out_unlock;
 			if (next_node == req.node) {
-				ret = 0;
+				ret = __f3rp70_m3flnet_io_read_stninf_locked(flnet,
+									     (unsigned int)table_no,
+									     next_node,
+									     &stn);
+				if (ret)
+					goto out_unlock;
 				break;
 			}
-			if (__f3rp70_m3flnet_io_sprdend_on_locked(flnet, mod)) {
-				ret = -F3RP70_M3FLNET_ERR_IOBUS_ERROR;
+			ret = f3rp70_m3flnet_chrdev_skip_node_locked(flnet,
+								     (unsigned int)table_no,
+								     next_node);
+			if (ret)
 				goto out_unlock;
-			}
-			if (f3rp70_m3flnet_table_stn_within_bounds(next_node,
-								   &stn,
-								   F3RP70_M3FLNET_COM1_MAX_WORDS,
-								   F3RP70_M3FLNET_COM2_MAX_WORDS))
-				__f3rp70_m3flnet_io_cache_stninf_locked(flnet,
-									(unsigned int)table_no,
-									next_node,
-									&stn);
 		} else {
 			/* Queue empty: never write spurious sprdend_ON. */
 			empty_polls++;
@@ -260,60 +340,10 @@ static int f3rp70_m3flnet_chrdev_read_com(struct f3rp70_m3flnet *flnet,
 	if (ret)
 		goto out_unlock;
 
-	{
-		const struct f3rp70_m3flnet_mod_state *mod =
-			&flnet->mods[table_no];
-		u16 addr_off = is_com2 ? stn.w_address : stn.l_address;
-		u16 sz = is_com2 ? stn.w_size : stn.l_size;
-		unsigned int flc_member = is_com2 ?
-			F3RP70_M3FLNET_FLBUF_W_RG_OFF :
-			F3RP70_M3FLNET_FLBUF_L_RL_OFF;
-
-		/* Direct HW read validates against FLC bounds, not m3dev config. */
-		if (sz && ((u32)addr_off + (u32)sz > max_words)) {
-			if (__f3rp70_m3flnet_io_sprdend_on_locked(flnet, mod))
-				ret = -F3RP70_M3FLNET_ERR_IOBUS_ERROR;
-			else
-				ret = -F3RP70_M3FLNET_ERR_ASSIGN_ERROR;
-			goto out_unlock;
-		}
-
-		if (is_com2)
-			ret = __f3rp70_m3flnet_io_read_com2_locked(flnet,
-								   (unsigned int)table_no,
-								   addr_off,
-								   sz);
-		else
-			ret = __f3rp70_m3flnet_io_read_com1_locked(flnet,
-								   (unsigned int)table_no,
-								   addr_off,
-								   sz);
-
-		if (__f3rp70_m3flnet_io_sprdend_on_locked(flnet, mod) && !ret)
-			ret = -F3RP70_M3FLNET_ERR_IOBUS_ERROR;
-		if (ret)
-			goto out_unlock;
-
-		if (f3rp70_m3flnet_table_stn_within_bounds(req.node, &stn,
-							   F3RP70_M3FLNET_COM1_MAX_WORDS,
-							   F3RP70_M3FLNET_COM2_MAX_WORDS))
-			__f3rp70_m3flnet_io_cache_stninf_locked(flnet,
-								(unsigned int)table_no,
-								req.node, &stn);
-
-		/* Fixes legacy 4.14 readFLCom2_k bug (used l_size instead of w_size). */
-		rd_num = (u16)min_t(u32, sz, req.num);
-		if (rd_num) {
-			unsigned int flc_off =
-				f3rp70_m3flnet_table_flc_offset((unsigned int)table_no,
-								flc_member +
-								(unsigned int)addr_off *
-								sizeof(u16));
-
-			ret = __f3rp70_m3flnet_io_flc_read(flnet, flc_off, kbuf,
-							   rd_num);
-		}
-	}
+	ret = f3rp70_m3flnet_chrdev_fetch_com_locked(flnet,
+						     (unsigned int)table_no,
+						     &req, &stn, is_com2,
+						     max_words, kbuf, &rd_num);
 
 out_unlock:
 	mutex_unlock(&flnet->op_lock);
@@ -373,27 +403,12 @@ static int f3rp70_m3flnet_chrdev_read_com_status(struct f3rp70_m3flnet *flnet,
 
 		if (next_node >= F3RP70_M3FLNET_MIN_NODE &&
 		    next_node <= F3RP70_M3FLNET_MAX_NODES) {
-			struct f3rp70_m3flnet_stninf stn;
-
 			drained++;
-			ret = __f3rp70_m3flnet_io_read_stninf_locked(flnet,
+			ret = f3rp70_m3flnet_chrdev_skip_node_locked(flnet,
 								     (unsigned int)table_no,
-								     next_node,
-								     &stn);
+								     next_node);
 			if (ret)
 				goto out_unlock;
-			if (__f3rp70_m3flnet_io_sprdend_on_locked(flnet, mod)) {
-				ret = -F3RP70_M3FLNET_ERR_IOBUS_ERROR;
-				goto out_unlock;
-			}
-			if (f3rp70_m3flnet_table_stn_within_bounds(next_node,
-								   &stn,
-								   F3RP70_M3FLNET_COM1_MAX_WORDS,
-								   F3RP70_M3FLNET_COM2_MAX_WORDS))
-				__f3rp70_m3flnet_io_cache_stninf_locked(flnet,
-									(unsigned int)table_no,
-									next_node,
-									&stn);
 		} else {
 			empty_polls++;
 			cond_resched();

@@ -67,20 +67,6 @@ int f3rp70_bus_access_bank_error(const struct f3rp70_bus_mmio_ops *ops,
 	}
 }
 
-static u32 f3rp70_bus_access_encode_addr(unsigned int unit, unsigned int slot,
-					 u32 byte_addr)
-{
-	/*
-	 * Logical bus address: unit [24:22], slot-1 [21:18], module offset [17:0].
-	 * BIC expects swapped 16-bit halves (legacy WORDSWAP).
-	 */
-	u32 logical = (unit << F3RP70_BUS_ADDR_UNIT_SHIFT) |
-		      ((slot - 1U) << F3RP70_BUS_ADDR_SLOT_SHIFT) |
-		      (byte_addr & F3RP70_BUS_ADDRESS_MASK);
-
-	return f3rp70_bus_access_wordswap(logical);
-}
-
 int f3rp70_bus_access_read_system(const struct f3rp70_bus_mmio_ops *ops,
 				  struct f3rp70_bus_system *system)
 {

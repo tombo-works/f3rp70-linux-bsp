@@ -18,7 +18,6 @@
 #include "f3rp70_sram.h"
 #include "f3rp70_syshw.h"
 #include "f3rp70_m3io.h"
-#include "f3rp70_m3io_irq_msg.h"
 #include "f3rp70_m3io_module.h"
 #include "f3rp70_m3io_uapi.h"
 
@@ -44,6 +43,7 @@ static_assert(sizeof(struct m3io_mem_access) == 12, "m3io_mem_access ABI");
  */
 #define F3RP70_M3IO_LEGACY_ADDR_BASE	0x00700000U
 #define F3RP70_M3IO_BYTE_BYTES		1U
+#define F3RP70_M3IO_WORD_BITS		16U
 
 /* Legacy F3IPB_T errcode_bus stage bits and IRQ storm limits. */
 #define F3RP70_M3IO_BUS_ERR_STATUS_READ	0x40U
@@ -57,6 +57,13 @@ enum f3rp70_m3io_reg_action {
 	F3RP70_M3IO_REG_ENABLE,
 	F3RP70_M3IO_REG_DISABLE,
 	F3RP70_M3IO_REG_MASK,
+};
+
+struct f3rp70_m3io_irq_counters {
+	u32 sndcnt;
+	u16 errcnt_io;
+	u16 errcnt_pass;
+	u32 errcode_io;
 };
 
 struct f3rp70_m3io_slot_state {
@@ -111,10 +118,12 @@ int __f3rp70_m3io_access_read_input(struct f3rp70_m3io *io, unsigned int unit,
 				    bool point, u16 *out);
 int __f3rp70_m3io_access_read_output(struct f3rp70_m3io *io, unsigned int unit,
 				     unsigned int slot, unsigned int position,
-				     unsigned int words, u16 *out);
+				     unsigned int words, unsigned int max_words,
+				     bool contact_pos, u16 *out);
 int __f3rp70_m3io_access_write_output(struct f3rp70_m3io *io, unsigned int unit,
 				      unsigned int slot, unsigned int position,
-				      unsigned int words, const u16 *data,
+				      unsigned int words, unsigned int max_words,
+				      bool contact_pos, const u16 *data,
 				      const u16 *mask);
 int __f3rp70_m3io_access_write_output_point(struct f3rp70_m3io *io,
 					    unsigned int unit,

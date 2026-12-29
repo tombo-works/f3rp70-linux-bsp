@@ -63,7 +63,9 @@ void __f3rp70_m3sysctl_driver_priv_free(struct kref *ref)
 	struct f3rp70_m3sysctl_priv *priv =
 		container_of(ref, struct f3rp70_m3sysctl_priv, ref);
 
-	mutex_destroy(&priv->lifetime_lock);
+	f3rp70_sram_put(priv->sram);
+	f3rp70_syshw_put(priv->owner);
+	put_device(priv->dev);
 	mutex_destroy(&priv->lock);
 	kfree(priv);
 }
@@ -81,11 +83,10 @@ static int f3rp70_m3sysctl_driver_probe(struct platform_device *pdev)
 	if (!priv)
 		return -ENOMEM;
 
-	priv->dev = dev->parent;
+	priv->dev = get_device(dev->parent);
 	priv->api = dev;
 	kref_init(&priv->ref);
 	mutex_init(&priv->lock);
-	mutex_init(&priv->lifetime_lock);
 	INIT_DELAYED_WORK(&priv->sd_work,
 			  __f3rp70_m3sysctl_sd_card_registration_polling);
 
@@ -140,8 +141,6 @@ err_cleanup:
 	__f3rp70_m3sysctl_led_unregister(priv);
 	__f3rp70_m3sysctl_sd_polling_targets_release(priv);
 err_free_priv:
-	f3rp70_sram_put(priv->sram);
-	f3rp70_syshw_put(priv->owner);
 	kref_put(&priv->ref, __f3rp70_m3sysctl_driver_priv_free);
 	return dev_err_probe(dev, ret, "system API probe failed\n");
 }
@@ -152,8 +151,10 @@ static void f3rp70_m3sysctl_driver_remove(struct platform_device *pdev)
 
 	/*
 	 * Tear down in strict reverse of probe(): stop SD work -> remove
-	 * /proc/m3log -> deregister /dev/m3sysctl & mark removing -> turn off
-	 * SD LEDs & unregister LED class devices -> release targets/handles.
+	 * /proc/m3log -> deregister /dev/m3sysctl & mark removing ->
+	 * unregister LED sysfs -> clear SD1/SD2 LEDs -> release SD targets.
+	 * Lower handles (sram/owner) and parent dev ref stay alive until the
+	 * final kref drop in __f3rp70_m3sysctl_driver_priv_free().
 	 */
 	mutex_lock(&priv->lock);
 	priv->sd_polling = false;
@@ -162,19 +163,15 @@ static void f3rp70_m3sysctl_driver_remove(struct platform_device *pdev)
 
 	__f3rp70_m3sysctl_log_unregister(priv);
 	misc_deregister(&priv->misc);
-	mutex_lock(&priv->lifetime_lock);
+	mutex_lock(&priv->lock);
 	priv->removing = true;
-	mutex_unlock(&priv->lifetime_lock);
+	mutex_unlock(&priv->lock);
 
+	__f3rp70_m3sysctl_led_unregister(priv);
 	__f3rp70_m3sysctl_led_update(priv,
 				     BIT(F3RP70_SYSHW_LED_SD1) | BIT(F3RP70_SYSHW_LED_SD2), 0);
-	__f3rp70_m3sysctl_led_unregister(priv);
 
 	__f3rp70_m3sysctl_sd_polling_targets_release(priv);
-	f3rp70_sram_put(priv->sram);
-	priv->sram = NULL;
-	f3rp70_syshw_put(priv->owner);
-	priv->owner = NULL;
 	platform_set_drvdata(pdev, NULL);
 	dev_info(&pdev->dev, "removed\n");
 	kref_put(&priv->ref, __f3rp70_m3sysctl_driver_priv_free);

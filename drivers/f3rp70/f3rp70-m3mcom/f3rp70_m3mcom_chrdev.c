@@ -28,6 +28,7 @@ static long f3rp70_m3mcom_chrdev_ioctl(struct file *file, unsigned int cmd,
 	case M3MCOM_SERVER_START:
 	case M3MCOM_SERVER_MS_START: {
 		bool ms_mode = (cmd == M3MCOM_SERVER_MS_START);
+		bool wake = false;
 
 		if (copy_from_user(&period, (const void __user *)arg,
 				   sizeof(period)))
@@ -37,16 +38,25 @@ static long f3rp70_m3mcom_chrdev_ioctl(struct file *file, unsigned int cmd,
 		/*
 		 * Update ticks/mode even on repeat start calls (matching 4.14
 		 * f3rp7x_mcom.c ticks4mcmdsrv update and f3rp70-m3flnet).
+		 * Bump period_gen and wake the kthread when the period/mode
+		 * actually changes so shortening a long sleep takes effect
+		 * immediately.
 		 */
 		mutex_lock(&srv->lock);
-		srv->ticks = period;
-		srv->ms_mode = ms_mode;
+		if (srv->ticks != period || srv->ms_mode != ms_mode) {
+			srv->ticks = period;
+			srv->ms_mode = ms_mode;
+			WRITE_ONCE(srv->period_gen, srv->period_gen + 1U);
+			wake = true;
+		}
 		__f3rp70_m3mcom_driver_sync_ticks_locked(period, ms_mode);
 		if (!srv->started) {
 			WRITE_ONCE(srv->started, true);
-			wake_up(&srv->start_wq);
+			wake = true;
 		}
 		mutex_unlock(&srv->lock);
+		if (wake)
+			wake_up(&srv->start_wq);
 		return 0;
 	}
 

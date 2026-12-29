@@ -141,7 +141,7 @@ static void f3rp70_m3mcom_dev_decode_dio(u32 devno, unsigned int *unit,
 }
 
 static u16 f3rp70_m3mcom_dev_read_dio(const struct f3rp70_m3mcom_ops *ops,
-				      bool is_output, u32 devno,
+				      void *ctx, bool is_output, u32 devno,
 				      unsigned int bits, u16 *out)
 {
 	struct f3rp70_m3mcom_mod_info mod;
@@ -161,9 +161,7 @@ static u16 f3rp70_m3mcom_dev_read_dio(const struct f3rp70_m3mcom_ops *ops,
 	 * 4.14 validation order: verify module presence (0x8101) before point
 	 * range (0xc101) so empty-slot DIO accesses return NO_MODULE.
 	 */
-	if (!ops->read_module)
-		return F3RP70_M3MCOM_MCMD_ERR_NO_MODULE;
-	ret = ops->read_module(ops->context, unit, slot, &mod);
+	ret = ops->read_module(ctx, unit, slot, &mod);
 	if (ret || !mod.name)
 		return F3RP70_M3MCOM_MCMD_ERR_NO_MODULE;
 	if (!pos || pos > F3RP70_M3MCOM_DEV_DIO_MAX_BITS || !bits)
@@ -200,18 +198,13 @@ static u16 f3rp70_m3mcom_dev_read_dio(const struct f3rp70_m3mcom_ops *ops,
 		return F3RP70_M3MCOM_MCMD_ERR_BAD_DEVICE;
 
 	memset(raw, 0, sizeof(raw));
-	if (!is_output) {
-		if (!ops->read_io_input)
-			return F3RP70_M3MCOM_MCMD_ERR_NO_MODULE;
-		ret = ops->read_io_input(ops->context, unit, slot,
-					 top_word + 1U, word_num, raw);
-	} else {
-		if (!ops->read_io_output)
-			return F3RP70_M3MCOM_MCMD_ERR_NO_MODULE;
-		ret = ops->read_io_output(ops->context, unit, slot,
+	if (!is_output)
+		ret = ops->read_io_input(ctx, unit, slot, top_word + 1U,
+					 word_num, raw);
+	else
+		ret = ops->read_io_output(ctx, unit, slot,
 					  (top_word - in_words) + 1U,
 					  word_num, raw);
-	}
 	if (ret)
 		return f3rp70_m3mcom_dev_io_err(ret);
 
@@ -237,7 +230,7 @@ static u16 f3rp70_m3mcom_dev_read_dio(const struct f3rp70_m3mcom_ops *ops,
  * unaddressed points in the first/last 16-bit output word remain untouched.
  */
 static u16 f3rp70_m3mcom_dev_write_do(const struct f3rp70_m3mcom_ops *ops,
-				      u32 devno, unsigned int bits,
+				      void *ctx, u32 devno, unsigned int bits,
 				      bool swap_longs, const u16 *in)
 {
 	struct f3rp70_m3mcom_mod_info mod;
@@ -256,9 +249,7 @@ static u16 f3rp70_m3mcom_dev_write_do(const struct f3rp70_m3mcom_ops *ops,
 		return F3RP70_M3MCOM_MCMD_ERR_BAD_PARAM;
 
 	/* Verify module presence (0x8101) before point range (0xc101). */
-	if (!ops->read_module || !ops->write_io_output)
-		return F3RP70_M3MCOM_MCMD_ERR_NO_MODULE;
-	ret = ops->read_module(ops->context, unit, slot, &mod);
+	ret = ops->read_module(ctx, unit, slot, &mod);
 	if (ret || !mod.name)
 		return F3RP70_M3MCOM_MCMD_ERR_NO_MODULE;
 	if (!pos || pos > F3RP70_M3MCOM_DEV_DIO_MAX_BITS || !bits ||
@@ -300,15 +291,14 @@ static u16 f3rp70_m3mcom_dev_write_do(const struct f3rp70_m3mcom_ops *ops,
 		((last_bit + 1U) & 0x0fU)) & 0x0fU;
 	mask[word_num - 1U] &= (u16)(0xffffU >> over);
 
-	ret = ops->write_io_output(ops->context, unit, slot,
-				   (top_word - in_words) + 1U,
+	ret = ops->write_io_output(ctx, unit, slot, (top_word - in_words) + 1U,
 				   word_num, data, mask);
 	return ret ? f3rp70_m3mcom_dev_io_err(ret) : 0;
 }
 
 static u16 f3rp70_m3mcom_dev_read_spec(const struct f3rp70_m3mcom_ops *ops,
-				       u16 acctype, u32 devno, u16 num,
-				       u16 *out)
+				       void *ctx, u16 acctype, u32 devno,
+				       u16 num, u16 *out)
 {
 	struct f3rp70_m3mcom_mod_info mod;
 	unsigned int bits, words, i;
@@ -331,8 +321,7 @@ static u16 f3rp70_m3mcom_dev_read_spec(const struct f3rp70_m3mcom_ops *ops,
 
 		if (devno <= no &&
 		    (unsigned long long)devno + bits - 1ULL >= no &&
-		    ops->read_module &&
-		    !ops->read_module(ops->context, 0, i + 1U, &mod) &&
+		    !ops->read_module(ctx, 0, i + 1U, &mod) &&
 		    (mod.type & F3RP70_M3MCOM_TYP_CPU_MASK) ==
 		    F3RP70_M3MCOM_TYP_CPU) {
 			unsigned int bit = no - devno;
@@ -378,6 +367,7 @@ static u16 f3rp70_m3mcom_dev_resolve_m3dev(u8 devtype,
 }
 
 static u16 f3rp70_m3mcom_dev_read(const struct f3rp70_m3mcom_ops *ops,
+				  void *ctx,
 				  struct f3rp70_m3mcom_cmd_work *work,
 				  u16 acctype, u8 devtype, u32 devno,
 				  u16 num, u16 *out)
@@ -399,7 +389,7 @@ static u16 f3rp70_m3mcom_dev_read(const struct f3rp70_m3mcom_ops *ops,
 		else
 			return F3RP70_M3MCOM_MCMD_ERR_BAD_ACCTYPE;
 
-		err = f3rp70_m3mcom_dev_read_dio(ops,
+		err = f3rp70_m3mcom_dev_read_dio(ops, ctx,
 						 devtype == F3RP70_M3MCOM_DEV_Y,
 						 devno, bits, out);
 		if (!err && acctype == F3RP70_M3MCOM_ACC_LONG)
@@ -407,7 +397,7 @@ static u16 f3rp70_m3mcom_dev_read(const struct f3rp70_m3mcom_ops *ops,
 		return err;
 	}
 	if (devtype == F3RP70_M3MCOM_DEV_M)
-		return f3rp70_m3mcom_dev_read_spec(ops, acctype, devno,
+		return f3rp70_m3mcom_dev_read_spec(ops, ctx, acctype, devno,
 						   num, out);
 
 	err = f3rp70_m3mcom_dev_resolve_m3dev(devtype, &space, &is_reg);
@@ -415,9 +405,7 @@ static u16 f3rp70_m3mcom_dev_read(const struct f3rp70_m3mcom_ops *ops,
 		return err;
 
 	if (!is_reg && acctype == F3RP70_M3MCOM_ACC_BIT) {
-		if (!ops->read_dev_bits)
-			return F3RP70_M3MCOM_MCMD_ERR_BAD_PARAM;
-		ret = ops->read_dev_bits(ops->context, space, (s32)devno, num,
+		ret = ops->read_dev_bits(ctx, space, (s32)devno, num,
 					 work->bits);
 		if (ret)
 			return F3RP70_M3MCOM_MCMD_ERR_BAD_PARAM;
@@ -427,10 +415,8 @@ static u16 f3rp70_m3mcom_dev_read(const struct f3rp70_m3mcom_ops *ops,
 	if (acctype != F3RP70_M3MCOM_ACC_WORD &&
 	    acctype != F3RP70_M3MCOM_ACC_LONG)
 		return F3RP70_M3MCOM_MCMD_ERR_BAD_ACCTYPE;
-	if (!ops->read_dev_words)
-		return F3RP70_M3MCOM_MCMD_ERR_BAD_PARAM;
 
-	ret = ops->read_dev_words(ops->context, space, is_reg, (s32)devno,
+	ret = ops->read_dev_words(ctx, space, is_reg, (s32)devno,
 				  acctype == F3RP70_M3MCOM_ACC_LONG ?
 				  (s32)num * 2 : num, out);
 	if (!ret && acctype == F3RP70_M3MCOM_ACC_LONG)
@@ -439,6 +425,7 @@ static u16 f3rp70_m3mcom_dev_read(const struct f3rp70_m3mcom_ops *ops,
 }
 
 static u16 f3rp70_m3mcom_dev_write(const struct f3rp70_m3mcom_ops *ops,
+				   void *ctx,
 				   struct f3rp70_m3mcom_cmd_work *work,
 				   u16 acctype, u8 devtype, u32 devno,
 				   u16 num, const u16 *in)
@@ -451,15 +438,15 @@ static u16 f3rp70_m3mcom_dev_write(const struct f3rp70_m3mcom_ops *ops,
 
 	if (devtype == F3RP70_M3MCOM_DEV_Y) {
 		if (acctype == F3RP70_M3MCOM_ACC_BIT)
-			return f3rp70_m3mcom_dev_write_do(ops, devno, num,
+			return f3rp70_m3mcom_dev_write_do(ops, ctx, devno, num,
 							  false, in);
 		if (acctype == F3RP70_M3MCOM_ACC_WORD)
-			return f3rp70_m3mcom_dev_write_do(ops, devno,
+			return f3rp70_m3mcom_dev_write_do(ops, ctx, devno,
 							  (unsigned int)num *
 							  F3RP70_M3MCOM_DEV_BITS_PER_WORD,
 							  false, in);
 		if (acctype == F3RP70_M3MCOM_ACC_LONG)
-			return f3rp70_m3mcom_dev_write_do(ops, devno,
+			return f3rp70_m3mcom_dev_write_do(ops, ctx, devno,
 							  (unsigned int)num *
 							  F3RP70_M3MCOM_DEV_BITS_PER_LONG,
 							  true, in);
@@ -471,25 +458,23 @@ static u16 f3rp70_m3mcom_dev_write(const struct f3rp70_m3mcom_ops *ops,
 		return err;
 
 	if (!is_reg && acctype == F3RP70_M3MCOM_ACC_BIT) {
-		if (!devno || !ops->write_dev_bits)
+		if (!devno)
 			return F3RP70_M3MCOM_MCMD_ERR_BAD_PARAM;
 		f3rp70_m3mcom_dev_unpack_bits(in, num, work->bits);
-		ret = ops->write_dev_bits(ops->context, space, (s32)devno, num,
+		ret = ops->write_dev_bits(ctx, space, (s32)devno, num,
 					  work->bits);
 		return ret ? F3RP70_M3MCOM_MCMD_ERR_BAD_PARAM : 0;
 	}
 	if (acctype != F3RP70_M3MCOM_ACC_WORD &&
 	    acctype != F3RP70_M3MCOM_ACC_LONG)
 		return F3RP70_M3MCOM_MCMD_ERR_BAD_ACCTYPE;
-	if (!ops->write_dev_words)
-		return F3RP70_M3MCOM_MCMD_ERR_BAD_PARAM;
 
 	if (acctype == F3RP70_M3MCOM_ACC_LONG) {
 		memcpy(work->words, in, (size_t)num * F3RP70_M3MCOM_LONG_BYTES);
 		f3rp70_m3mcom_dev_swap_longs(work->words, num);
 		src = work->words;
 	}
-	ret = ops->write_dev_words(ops->context, space, is_reg, (s32)devno,
+	ret = ops->write_dev_words(ctx, space, is_reg, (s32)devno,
 				   acctype == F3RP70_M3MCOM_ACC_LONG ?
 				   (s32)num * 2 : num, src);
 	return ret ? F3RP70_M3MCOM_MCMD_ERR_BAD_PARAM : 0;
@@ -519,6 +504,7 @@ static bool f3rp70_m3mcom_dev_relay_boundary_ok(u8 devtype, u32 adr)
 }
 
 static u16 f3rp70_m3mcom_dev_handle_rw(const struct f3rp70_m3mcom_ops *ops,
+				       void *ctx,
 				       struct f3rp70_m3mcom_cmd_work *work,
 				       u8 sub, u16 acctype, u16 datanum,
 				       const u8 *rq, u16 rq_size,
@@ -555,8 +541,8 @@ static u16 f3rp70_m3mcom_dev_handle_rw(const struct f3rp70_m3mcom_ops *ops,
 	devtype = rq[F3RP70_M3MCOM_DEV_OFF_DEVTYPE];
 	adr = f3rp70_m3mcom_cmd_get_u32_ws(rq + F3RP70_M3MCOM_DEV_OFF_ADDR);
 	if (sub == F3RP70_M3MCOM_SUB_DEV_READ) {
-		err = f3rp70_m3mcom_dev_read(ops, work, acctype, devtype, adr,
-					     datanum, work->xfer);
+		err = f3rp70_m3mcom_dev_read(ops, ctx, work, acctype, devtype,
+					     adr, datanum, work->xfer);
 		if (err)
 			return err;
 		memcpy(rp, work->xfer, bsize);
@@ -564,11 +550,12 @@ static u16 f3rp70_m3mcom_dev_handle_rw(const struct f3rp70_m3mcom_ops *ops,
 		return 0;
 	}
 	memcpy(work->xfer, rq + F3RP70_M3MCOM_DEV_OFF_DATA, bsize);
-	return f3rp70_m3mcom_dev_write(ops, work, acctype, devtype, adr,
+	return f3rp70_m3mcom_dev_write(ops, ctx, work, acctype, devtype, adr,
 				       datanum, work->xfer);
 }
 
 static u16 f3rp70_m3mcom_dev_handle_rand_read(const struct f3rp70_m3mcom_ops *ops,
+					      void *ctx,
 					      struct f3rp70_m3mcom_cmd_work *work,
 					      u16 acctype, u16 datanum,
 					      const u8 *rq, u16 rq_size,
@@ -593,7 +580,7 @@ static u16 f3rp70_m3mcom_dev_handle_rand_read(const struct f3rp70_m3mcom_ops *op
 		const u8 *ent = rq + F3RP70_M3MCOM_DEV_HDR_BYTES +
 				i * F3RP70_M3MCOM_DEV_RAND_RD_ENT;
 
-		err = f3rp70_m3mcom_dev_read(ops, work, acctype, ent[0],
+		err = f3rp70_m3mcom_dev_read(ops, ctx, work, acctype, ent[0],
 					     f3rp70_m3mcom_cmd_get_u32_ws(ent +
 					     F3RP70_M3MCOM_DEV_ENT_ADDR_OFF),
 					     1U, elem);
@@ -606,6 +593,7 @@ static u16 f3rp70_m3mcom_dev_handle_rand_read(const struct f3rp70_m3mcom_ops *op
 }
 
 static u16 f3rp70_m3mcom_dev_handle_rand_write(const struct f3rp70_m3mcom_ops *ops,
+					       void *ctx,
 					       struct f3rp70_m3mcom_cmd_work *work,
 					       u16 acctype, u16 datanum,
 					       const u8 *rq, u16 rq_size)
@@ -632,7 +620,7 @@ static u16 f3rp70_m3mcom_dev_handle_rand_write(const struct f3rp70_m3mcom_ops *o
 
 		memcpy(elem, ent + F3RP70_M3MCOM_DEV_ENT_VAL_OFF,
 		       ent_bytes - F3RP70_M3MCOM_DEV_ENT_VAL_OFF);
-		err = f3rp70_m3mcom_dev_write(ops, work, acctype, ent[0],
+		err = f3rp70_m3mcom_dev_write(ops, ctx, work, acctype, ent[0],
 					      f3rp70_m3mcom_cmd_get_u32_ws(ent +
 					      F3RP70_M3MCOM_DEV_ENT_ADDR_OFF),
 					      1U, elem);
@@ -643,6 +631,7 @@ static u16 f3rp70_m3mcom_dev_handle_rand_write(const struct f3rp70_m3mcom_ops *o
 }
 
 static u16 f3rp70_m3mcom_dev_handle_fill(const struct f3rp70_m3mcom_ops *ops,
+					 void *ctx,
 					 struct f3rp70_m3mcom_cmd_work *work,
 					 u16 acctype, u16 datanum,
 					 const u8 *rq, u16 rq_size)
@@ -688,11 +677,12 @@ static u16 f3rp70_m3mcom_dev_handle_fill(const struct f3rp70_m3mcom_ops *ops,
 	}
 	devtype = rq[F3RP70_M3MCOM_DEV_OFF_DEVTYPE];
 	adr = f3rp70_m3mcom_cmd_get_u32_ws(rq + F3RP70_M3MCOM_DEV_OFF_ADDR);
-	return f3rp70_m3mcom_dev_write(ops, work, acctype, devtype, adr,
+	return f3rp70_m3mcom_dev_write(ops, ctx, work, acctype, devtype, adr,
 				       datanum, work->xfer);
 }
 
 static u16 f3rp70_m3mcom_dev_handle_large(const struct f3rp70_m3mcom_ops *ops,
+					  void *ctx,
 					  struct f3rp70_m3mcom_cmd_work *work,
 					  u8 sub, u16 acctype, u16 datanum,
 					  const u8 *rq, u16 rq_size,
@@ -717,8 +707,8 @@ static u16 f3rp70_m3mcom_dev_handle_large(const struct f3rp70_m3mcom_ops *ops,
 	if (!f3rp70_m3mcom_dev_relay_boundary_ok(devtype, adr))
 		return F3RP70_M3MCOM_MCMD_ERR_BAD_PARAM;
 	if (sub == F3RP70_M3MCOM_SUB_DEV_LARGE_READ) {
-		err = f3rp70_m3mcom_dev_read(ops, work, acctype, devtype, adr,
-					     datanum, work->words);
+		err = f3rp70_m3mcom_dev_read(ops, ctx, work, acctype, devtype,
+					     adr, datanum, work->words);
 		if (err)
 			return err;
 		memcpy(rp, work->words,
@@ -729,18 +719,19 @@ static u16 f3rp70_m3mcom_dev_handle_large(const struct f3rp70_m3mcom_ops *ops,
 	}
 	memcpy(work->words, rq + F3RP70_M3MCOM_DEV_OFF_DATA,
 	       (size_t)datanum * F3RP70_M3MCOM_WORD_BYTES);
-	return f3rp70_m3mcom_dev_write(ops, work, acctype, devtype, adr,
+	return f3rp70_m3mcom_dev_write(ops, ctx, work, acctype, devtype, adr,
 				       datanum, work->words);
 }
 
-u16 f3rp70_m3mcom_dev_handle(const struct f3rp70_m3mcom_ops *ops,
+u16 f3rp70_m3mcom_dev_handle(const struct f3rp70_m3mcom_ops *ops, void *ctx,
 			     struct f3rp70_m3mcom_cmd_work *work,
 			     u8 sub, const u8 *rq, u16 rq_size,
 			     u8 *rp, u16 *res_size)
 {
 	u16 acctype, datanum;
 
-	if (rq_size < F3RP70_M3MCOM_DEV_HDR_BYTES)
+	if (!ops || !work || !rq || !rp || !res_size ||
+	    rq_size < F3RP70_M3MCOM_DEV_HDR_BYTES)
 		return F3RP70_M3MCOM_MCMD_ERR_BAD_PARAM;
 	acctype = f3rp70_m3mcom_cmd_get_u16(rq + F3RP70_M3MCOM_DEV_OFF_ACCTYPE);
 	datanum = f3rp70_m3mcom_cmd_get_u16(rq + F3RP70_M3MCOM_DEV_OFF_DATANUM);
@@ -748,36 +739,39 @@ u16 f3rp70_m3mcom_dev_handle(const struct f3rp70_m3mcom_ops *ops,
 	switch (sub) {
 	case F3RP70_M3MCOM_SUB_DEV_READ:
 	case F3RP70_M3MCOM_SUB_DEV_WRITE:
-		return f3rp70_m3mcom_dev_handle_rw(ops, work, sub, acctype,
+		return f3rp70_m3mcom_dev_handle_rw(ops, ctx, work, sub, acctype,
 						   datanum, rq, rq_size,
 						   rp, res_size);
 	case F3RP70_M3MCOM_SUB_DEV_RAND_READ:
-		return f3rp70_m3mcom_dev_handle_rand_read(ops, work, acctype,
-							  datanum, rq, rq_size,
-							  rp, res_size);
+		return f3rp70_m3mcom_dev_handle_rand_read(ops, ctx, work,
+							  acctype, datanum, rq,
+							  rq_size, rp,
+							  res_size);
 	case F3RP70_M3MCOM_SUB_DEV_RAND_WRITE:
-		return f3rp70_m3mcom_dev_handle_rand_write(ops, work, acctype,
-							   datanum, rq, rq_size);
+		return f3rp70_m3mcom_dev_handle_rand_write(ops, ctx, work,
+							   acctype, datanum,
+							   rq, rq_size);
 	case F3RP70_M3MCOM_SUB_DEV_FILL_WRITE:
-		return f3rp70_m3mcom_dev_handle_fill(ops, work, acctype,
+		return f3rp70_m3mcom_dev_handle_fill(ops, ctx, work, acctype,
 						     datanum, rq, rq_size);
 	case F3RP70_M3MCOM_SUB_DEV_LARGE_READ:
 	case F3RP70_M3MCOM_SUB_DEV_LARGE_WRITE:
-		return f3rp70_m3mcom_dev_handle_large(ops, work, sub, acctype,
-						      datanum, rq, rq_size,
-						      rp, res_size);
+		return f3rp70_m3mcom_dev_handle_large(ops, ctx, work, sub,
+						      acctype, datanum, rq,
+						      rq_size, rp, res_size);
 	default:
 		return F3RP70_M3MCOM_MCMD_ERR_BAD_CMD;
 	}
 }
 
 u16 f3rp70_m3mcom_dev_handle_setadd(const struct f3rp70_m3mcom_ops *ops,
+				    void *ctx,
 				    struct f3rp70_m3mcom_cmd_work *work,
 				    const u8 *rq, u16 rq_size)
 {
 	u16 num, i;
 
-	if (rq_size < F3RP70_M3MCOM_DEV_SETADD_HDR)
+	if (!ops || !work || !rq || rq_size < F3RP70_M3MCOM_DEV_SETADD_HDR)
 		return F3RP70_M3MCOM_MCMD_ERR_BAD_PARAM;
 	num = f3rp70_m3mcom_cmd_get_u16(rq);
 	if (!num || num > F3RP70_M3MCOM_DEV_SETADD_MAX ||
@@ -790,8 +784,8 @@ u16 f3rp70_m3mcom_dev_handle_setadd(const struct f3rp70_m3mcom_ops *ops,
 				i * F3RP70_M3MCOM_DEV_SETADD_ENT;
 		u16 val = ent[1] ? 1U : 0U;
 
-		if (f3rp70_m3mcom_dev_write(ops, work, F3RP70_M3MCOM_ACC_BIT,
-					    ent[0],
+		if (f3rp70_m3mcom_dev_write(ops, ctx, work,
+					    F3RP70_M3MCOM_ACC_BIT, ent[0],
 					    f3rp70_m3mcom_cmd_get_u32_ws(ent +
 					    F3RP70_M3MCOM_DEV_ENT_ADDR_OFF),
 					    1U, &val))

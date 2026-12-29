@@ -198,43 +198,6 @@ out_free:
 	return ret;
 }
 
-/*
- * Convert 4.14 /dev/m3io 1-based relay contact numbering to 1-based word (or
- * bit) indices, matching legacy calcDataOffset(ACC_OUT_RELAY) including mixed
- * I/O module input-contact subtraction (top -= input_bytes * 8).
- */
-static int f3rp70_m3io_chrdev_resolve_output_pos(struct f3rp70_m3io *io,
-						 unsigned int unit,
-						 unsigned int slot,
-						 unsigned int position,
-						 bool is_point,
-						 unsigned int *resolved)
-{
-	struct f3rp70_bus_module_info mod;
-	struct f3rp70_m3io_module_caps caps;
-	unsigned int input_bits;
-	int ret;
-
-	ret = __f3rp70_m3io_access_read_mod(io, unit, slot, &mod);
-	if (ret)
-		return ret;
-	ret = f3rp70_m3io_module_validate_output(&mod, &caps);
-	if (ret)
-		return __f3rp70_m3io_access_map_validate_err(ret);
-	if (!position)
-		return -F3RP70_M3IO_ERR_BAD_PARAM;
-
-	input_bits = (unsigned int)mod.input_bytes * 8U;
-	if (input_bits) {
-		if (position <= input_bits)
-			return -F3RP70_M3IO_ERR_BAD_PARAM;
-		position -= input_bits;
-	}
-	*resolved = is_point ? position :
-		    (position - 1U) / F3RP70_M3IO_WORD_BITS + 1U;
-	return 0;
-}
-
 static long f3rp70_m3io_chrdev_output_ioctl(struct f3rp70_m3io *io,
 					    unsigned int cmd, unsigned long arg)
 {
@@ -242,29 +205,18 @@ static long f3rp70_m3io_chrdev_output_ioctl(struct f3rp70_m3io *io,
 	struct m3io_input_point point;
 	u16 data[ARRAY_SIZE(output.blocks)];
 	u16 mask[ARRAY_SIZE(output.blocks)];
-	unsigned int i, resolved = 0;
+	unsigned int i;
 	int ret;
 
 	if (cmd == M3IO_WRITE_OUTPUT_POINT) {
 		if (copy_from_user(&point, (void __user *)arg, sizeof(point)))
 			return -EFAULT;
 		mutex_lock(&io->lock);
-		if (io->removing) {
-			ret = -ENODEV;
-		} else {
-			ret = f3rp70_m3io_chrdev_resolve_output_pos(io,
-								    point.unit,
-								    point.slot,
-								    point.position,
-								    true,
-								    &resolved);
-			if (!ret)
-				ret = __f3rp70_m3io_access_write_output_point(io,
-									      point.unit,
-									      point.slot,
-									      resolved,
-									      point.data);
-		}
+		ret = io->removing ? -ENODEV :
+		      __f3rp70_m3io_access_write_output_point(io, point.unit,
+							      point.slot,
+							      point.position,
+							      point.data);
 		mutex_unlock(&io->lock);
 		return ret;
 	}
@@ -272,60 +224,29 @@ static long f3rp70_m3io_chrdev_output_ioctl(struct f3rp70_m3io *io,
 	if (copy_from_user(&output, (void __user *)arg, sizeof(output)))
 		return -EFAULT;
 
-	/*
-	 * Validate unit/slot/module before checking words count so 4.14 error
-	 * precedence (unit/slot/no-module/invalid-module > BAD_PARAM) holds.
-	 */
 	if (cmd == M3IO_WRITE_OUTPUT) {
-		mutex_lock(&io->lock);
-		if (io->removing) {
-			ret = -ENODEV;
-		} else {
-			ret = f3rp70_m3io_chrdev_resolve_output_pos(io,
-								    output.unit,
-								    output.slot,
-								    output.position,
-								    false,
-								    &resolved);
-			if (!ret && (!output.words ||
-				     output.words > ARRAY_SIZE(output.blocks)))
-				ret = -F3RP70_M3IO_ERR_BAD_PARAM;
-			if (!ret) {
-				for (i = 0; i < output.words; i++) {
-					data[i] = output.blocks[i].data;
-					mask[i] = output.blocks[i].mask;
-				}
-				ret = __f3rp70_m3io_access_write_output(io,
-									output.unit,
-									output.slot,
-									resolved,
-									output.words,
-									data,
-									mask);
-			}
+		for (i = 0; i < output.words && i < ARRAY_SIZE(output.blocks); i++) {
+			data[i] = output.blocks[i].data;
+			mask[i] = output.blocks[i].mask;
 		}
+		mutex_lock(&io->lock);
+		ret = io->removing ? -ENODEV :
+		      __f3rp70_m3io_access_write_output(io, output.unit,
+							output.slot,
+							output.position,
+							output.words,
+							ARRAY_SIZE(output.blocks),
+							true, data, mask);
 		mutex_unlock(&io->lock);
 		return ret;
 	}
 
 	mutex_lock(&io->lock);
-	if (io->removing) {
-		ret = -ENODEV;
-	} else {
-		ret = f3rp70_m3io_chrdev_resolve_output_pos(io, output.unit,
-							    output.slot,
-							    output.position,
-							    false, &resolved);
-		if (!ret && (!output.words ||
-			     output.words > ARRAY_SIZE(output.blocks)))
-			ret = -F3RP70_M3IO_ERR_BAD_PARAM;
-		if (!ret)
-			ret = __f3rp70_m3io_access_read_output(io, output.unit,
-							       output.slot,
-							       resolved,
-							       output.words,
-							       data);
-	}
+	ret = io->removing ? -ENODEV :
+	      __f3rp70_m3io_access_read_output(io, output.unit, output.slot,
+					       output.position, output.words,
+					       ARRAY_SIZE(output.blocks), true,
+					       data);
 	mutex_unlock(&io->lock);
 	if (ret)
 		return ret;

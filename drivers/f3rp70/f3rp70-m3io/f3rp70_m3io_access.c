@@ -149,9 +149,20 @@ int __f3rp70_m3io_access_read_input(struct f3rp70_m3io *io, unsigned int unit,
 	return 0;
 }
 
-int __f3rp70_m3io_access_read_output(struct f3rp70_m3io *io, unsigned int unit,
-				     unsigned int slot, unsigned int position,
-				     unsigned int words, u16 *out)
+/*
+ * Resolve and validate an output module once under io->lock. When contact_pos
+ * is true (/dev/m3io ioctls), convert 1-based relay contact numbering to 1-based
+ * word (or bit for point access) indices including mixed I/O input subtraction.
+ */
+static int f3rp70_m3io_access_output_xfer(struct f3rp70_m3io *io,
+					  unsigned int unit, unsigned int slot,
+					  unsigned int position,
+					  unsigned int words,
+					  unsigned int max_words,
+					  bool contact_pos, bool is_point,
+					  bool is_write, u16 *read_out,
+					  const u16 *write_data,
+					  const u16 *write_mask)
 {
 	struct f3rp70_bus_module_info mod;
 	struct f3rp70_m3io_module_caps caps;
@@ -163,7 +174,6 @@ int __f3rp70_m3io_access_read_output(struct f3rp70_m3io *io, unsigned int unit,
 		.slot = slot,
 	};
 	unsigned int i;
-	u32 raw = 0;
 	int ret;
 
 	ret = __f3rp70_m3io_access_read_mod(io, unit, slot, &mod);
@@ -172,8 +182,43 @@ int __f3rp70_m3io_access_read_output(struct f3rp70_m3io *io, unsigned int unit,
 	ret = f3rp70_m3io_module_validate_output(&mod, &caps);
 	if (ret)
 		return __f3rp70_m3io_access_map_validate_err(ret);
-	if (!position || !words || words > caps.output_words ||
-	    position - 1 > caps.output_words - words)
+	if (!position)
+		return -F3RP70_M3IO_ERR_BAD_PARAM;
+
+	if (contact_pos) {
+		unsigned int input_bits = (unsigned int)mod.input_bytes * 8U;
+
+		if (input_bits) {
+			if (position <= input_bits)
+				return -F3RP70_M3IO_ERR_BAD_PARAM;
+			position -= input_bits;
+		}
+		if (!is_point)
+			position = (position - 1U) / F3RP70_M3IO_WORD_BITS + 1U;
+	}
+
+	if (is_point) {
+		unsigned int word_idx, bit;
+		u16 mask, val;
+		u32 pair;
+
+		if (position > caps.output_words * F3RP70_M3IO_WORD_BITS)
+			return -F3RP70_M3IO_ERR_BAD_PARAM;
+		ret = __f3rp70_m3io_access_prepare_module(io, unit, slot, &mod);
+		if (ret)
+			return ret;
+		word_idx = (position - 1U) / F3RP70_M3IO_WORD_BITS;
+		bit = (position - 1U) % F3RP70_M3IO_WORD_BITS;
+		mask = (u16)(1U << bit);
+		val = write_data[0] ? mask : 0;
+		addr.offset = mod.output_offset +
+			      word_idx * F3RP70_M3IO_OUTPUT_STRIDE;
+		pair = f3rp70_m3io_access_pack_output_pair(val, mask);
+		return f3rp70_bus_io_update_masked32(io->bus, &addr, &pair, 1);
+	}
+
+	if (!words || words > max_words || words > caps.output_words ||
+	    position - 1U > caps.output_words - words)
 		return -F3RP70_M3IO_ERR_BAD_PARAM;
 
 	ret = __f3rp70_m3io_access_prepare_module(io, unit, slot, &mod);
@@ -182,57 +227,45 @@ int __f3rp70_m3io_access_read_output(struct f3rp70_m3io *io, unsigned int unit,
 
 	for (i = 0; i < words; i++) {
 		addr.offset = mod.output_offset +
-			      (position - 1 + i) * F3RP70_M3IO_OUTPUT_STRIDE;
-		ret = f3rp70_bus_io_read(io->bus, &addr, &raw, 1);
+			      (position - 1U + i) * F3RP70_M3IO_OUTPUT_STRIDE;
+		if (is_write) {
+			u32 pair = f3rp70_m3io_access_pack_output_pair(write_data[i],
+								       write_mask[i]);
+
+			ret = f3rp70_bus_io_update_masked32(io->bus, &addr,
+							    &pair, 1);
+		} else {
+			u32 raw = 0;
+
+			ret = f3rp70_bus_io_read(io->bus, &addr, &raw, 1);
+			if (!ret)
+				read_out[i] = (u16)(raw & 0xffffU);
+		}
 		if (ret)
 			return ret;
-		out[i] = (u16)(raw & 0xffffU);
 	}
 	return 0;
 }
 
+int __f3rp70_m3io_access_read_output(struct f3rp70_m3io *io, unsigned int unit,
+				     unsigned int slot, unsigned int position,
+				     unsigned int words, unsigned int max_words,
+				     bool contact_pos, u16 *out)
+{
+	return f3rp70_m3io_access_output_xfer(io, unit, slot, position, words,
+					      max_words, contact_pos, false,
+					      false, out, NULL, NULL);
+}
+
 int __f3rp70_m3io_access_write_output(struct f3rp70_m3io *io, unsigned int unit,
 				      unsigned int slot, unsigned int position,
-				      unsigned int words, const u16 *data,
+				      unsigned int words, unsigned int max_words,
+				      bool contact_pos, const u16 *data,
 				      const u16 *mask)
 {
-	struct f3rp70_bus_module_info mod;
-	struct f3rp70_m3io_module_caps caps;
-	struct f3rp70_bus_io_addr addr = {
-		.space = F3RP70_BUS_SPACE_MEMORY,
-		.bank = F3RP70_BUS_BIC_BANK_TASK,
-		.width = F3RP70_M3IO_OUTPUT_STRIDE,
-		.unit = unit,
-		.slot = slot,
-	};
-	unsigned int i;
-	int ret;
-
-	ret = __f3rp70_m3io_access_read_mod(io, unit, slot, &mod);
-	if (ret)
-		return ret;
-	ret = f3rp70_m3io_module_validate_output(&mod, &caps);
-	if (ret)
-		return __f3rp70_m3io_access_map_validate_err(ret);
-	if (!position || !words || words > caps.output_words ||
-	    position - 1 > caps.output_words - words)
-		return -F3RP70_M3IO_ERR_BAD_PARAM;
-
-	ret = __f3rp70_m3io_access_prepare_module(io, unit, slot, &mod);
-	if (ret)
-		return ret;
-
-	for (i = 0; i < words; i++) {
-		u32 pair = f3rp70_m3io_access_pack_output_pair(data[i],
-							       mask[i]);
-
-		addr.offset = mod.output_offset +
-			      (position - 1 + i) * F3RP70_M3IO_OUTPUT_STRIDE;
-		ret = f3rp70_bus_io_update_masked32(io->bus, &addr, &pair, 1);
-		if (ret)
-			return ret;
-	}
-	return 0;
+	return f3rp70_m3io_access_output_xfer(io, unit, slot, position, words,
+					      max_words, contact_pos, false,
+					      true, NULL, data, mask);
 }
 
 int __f3rp70_m3io_access_write_output_point(struct f3rp70_m3io *io,
@@ -240,40 +273,56 @@ int __f3rp70_m3io_access_write_output_point(struct f3rp70_m3io *io,
 					    unsigned int slot,
 					    unsigned int position, u16 data)
 {
+	return f3rp70_m3io_access_output_xfer(io, unit, slot, position, 1U, 1U,
+					      true, true, true, NULL, &data,
+					      NULL);
+}
+
+static int f3rp70_m3io_access_mode_xfer(struct f3rp70_m3io *io,
+					unsigned int unit, unsigned int slot,
+					unsigned int first, unsigned int words,
+					unsigned int max_words, bool is_write,
+					u16 *read_out, const u16 *write_data)
+{
 	struct f3rp70_bus_module_info mod;
 	struct f3rp70_m3io_module_caps caps;
 	struct f3rp70_bus_io_addr addr = {
 		.space = F3RP70_BUS_SPACE_MEMORY,
 		.bank = F3RP70_BUS_BIC_BANK_TASK,
-		.width = F3RP70_M3IO_OUTPUT_STRIDE,
+		.width = F3RP70_BUS_WORD_BYTES,
 		.unit = unit,
 		.slot = slot,
 	};
-	unsigned int word_idx, bit;
-	u16 mask, val;
-	u32 pair;
+	unsigned int i;
 	int ret;
 
 	ret = __f3rp70_m3io_access_read_mod(io, unit, slot, &mod);
 	if (ret)
 		return ret;
-	ret = f3rp70_m3io_module_validate_output(&mod, &caps);
+	ret = f3rp70_m3io_module_validate_mode(&mod, &caps);
 	if (ret)
 		return __f3rp70_m3io_access_map_validate_err(ret);
-	if (!position || position > caps.output_words * F3RP70_M3IO_WORD_BITS)
+	if (!first || !words || words > max_words || words > caps.mode_words ||
+	    first - 1U > caps.mode_words - words)
 		return -F3RP70_M3IO_ERR_BAD_PARAM;
 
 	ret = __f3rp70_m3io_access_prepare_module(io, unit, slot, &mod);
 	if (ret)
 		return ret;
 
-	word_idx = (position - 1) / F3RP70_M3IO_WORD_BITS;
-	bit = (position - 1) % F3RP70_M3IO_WORD_BITS;
-	mask = (u16)(1U << bit);
-	val = data ? mask : 0;
-	addr.offset = mod.output_offset + word_idx * F3RP70_M3IO_OUTPUT_STRIDE;
-	pair = f3rp70_m3io_access_pack_output_pair(val, mask);
-	return f3rp70_bus_io_update_masked32(io->bus, &addr, &pair, 1);
+	for (i = 0; i < words; i++) {
+		addr.offset = mod.mode_offset +
+			      (first - 1U + i) * F3RP70_BUS_WORD_BYTES;
+		if (is_write)
+			ret = f3rp70_bus_io_write(io->bus, &addr,
+						  &write_data[i], 1);
+		else
+			ret = f3rp70_bus_io_read(io->bus, &addr,
+						 &read_out[i], 1);
+		if (ret)
+			return ret;
+	}
+	return 0;
 }
 
 int __f3rp70_m3io_access_read_mode(struct f3rp70_m3io *io, unsigned int unit,
@@ -281,40 +330,8 @@ int __f3rp70_m3io_access_read_mode(struct f3rp70_m3io *io, unsigned int unit,
 				   unsigned int words, unsigned int max_words,
 				   u16 *out)
 {
-	struct f3rp70_bus_module_info mod;
-	struct f3rp70_m3io_module_caps caps;
-	struct f3rp70_bus_io_addr addr = {
-		.space = F3RP70_BUS_SPACE_MEMORY,
-		.bank = F3RP70_BUS_BIC_BANK_TASK,
-		.width = F3RP70_BUS_WORD_BYTES,
-		.unit = unit,
-		.slot = slot,
-	};
-	unsigned int i;
-	int ret;
-
-	ret = __f3rp70_m3io_access_read_mod(io, unit, slot, &mod);
-	if (ret)
-		return ret;
-	ret = f3rp70_m3io_module_validate_mode(&mod, &caps);
-	if (ret)
-		return __f3rp70_m3io_access_map_validate_err(ret);
-	if (!first || !words || words > max_words || words > caps.mode_words ||
-	    first - 1 > caps.mode_words - words)
-		return -F3RP70_M3IO_ERR_BAD_PARAM;
-
-	ret = __f3rp70_m3io_access_prepare_module(io, unit, slot, &mod);
-	if (ret)
-		return ret;
-
-	for (i = 0; i < words; i++) {
-		addr.offset = mod.mode_offset +
-			      (first - 1 + i) * F3RP70_BUS_WORD_BYTES;
-		ret = f3rp70_bus_io_read(io->bus, &addr, &out[i], 1);
-		if (ret)
-			return ret;
-	}
-	return 0;
+	return f3rp70_m3io_access_mode_xfer(io, unit, slot, first, words,
+					    max_words, false, out, NULL);
 }
 
 int __f3rp70_m3io_access_write_mode(struct f3rp70_m3io *io, unsigned int unit,
@@ -322,40 +339,8 @@ int __f3rp70_m3io_access_write_mode(struct f3rp70_m3io *io, unsigned int unit,
 				    unsigned int words, unsigned int max_words,
 				    const u16 *data)
 {
-	struct f3rp70_bus_module_info mod;
-	struct f3rp70_m3io_module_caps caps;
-	struct f3rp70_bus_io_addr addr = {
-		.space = F3RP70_BUS_SPACE_MEMORY,
-		.bank = F3RP70_BUS_BIC_BANK_TASK,
-		.width = F3RP70_BUS_WORD_BYTES,
-		.unit = unit,
-		.slot = slot,
-	};
-	unsigned int i;
-	int ret;
-
-	ret = __f3rp70_m3io_access_read_mod(io, unit, slot, &mod);
-	if (ret)
-		return ret;
-	ret = f3rp70_m3io_module_validate_mode(&mod, &caps);
-	if (ret)
-		return __f3rp70_m3io_access_map_validate_err(ret);
-	if (!first || !words || words > max_words || words > caps.mode_words ||
-	    first - 1 > caps.mode_words - words)
-		return -F3RP70_M3IO_ERR_BAD_PARAM;
-
-	ret = __f3rp70_m3io_access_prepare_module(io, unit, slot, &mod);
-	if (ret)
-		return ret;
-
-	for (i = 0; i < words; i++) {
-		addr.offset = mod.mode_offset +
-			      (first - 1 + i) * F3RP70_BUS_WORD_BYTES;
-		ret = f3rp70_bus_io_write(io->bus, &addr, &data[i], 1);
-		if (ret)
-			return ret;
-	}
-	return 0;
+	return f3rp70_m3io_access_mode_xfer(io, unit, slot, first, words,
+					    max_words, true, NULL, data);
 }
 
 int __f3rp70_m3io_access_check_register(struct f3rp70_m3io *io,

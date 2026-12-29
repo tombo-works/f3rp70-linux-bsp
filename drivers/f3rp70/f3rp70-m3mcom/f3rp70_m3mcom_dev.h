@@ -20,12 +20,13 @@
  * Covers internal (I/D), shared (E/R), DIO (X/Y with bit shift and
  * 4.14-compatible out-of-range read zero-fill), and special relays (M197..200).
  */
-u16 f3rp70_m3mcom_dev_handle(const struct f3rp70_m3mcom_ops *ops,
+u16 f3rp70_m3mcom_dev_handle(const struct f3rp70_m3mcom_ops *ops, void *ctx,
 			     struct f3rp70_m3mcom_cmd_work *work,
 			     u8 sub, const u8 *rq, u16 rq_size,
 			     u8 *rp, u16 *res_size);
 
 u16 f3rp70_m3mcom_dev_handle_setadd(const struct f3rp70_m3mcom_ops *ops,
+				    void *ctx,
 				    struct f3rp70_m3mcom_cmd_work *work,
 				    const u8 *rq, u16 rq_size);
 

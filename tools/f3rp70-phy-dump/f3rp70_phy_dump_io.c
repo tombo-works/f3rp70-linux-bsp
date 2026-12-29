@@ -19,20 +19,9 @@
 
 #include "f3rp70_phy_dump_internal.h"
 
-#define F3RP70_PHY_DUMP_BUS_ID_CHARS \
-	"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_.:-"
 /* ETHTOOL_GLINKSETTINGS carries 3 bitmaps (supported, advertising, lp_advertising). */
 #define F3RP70_PHY_DUMP_ETHTOOL_MASK_SETS	3U
 #define F3RP70_PHY_DUMP_ETHTOOL_MAX_WORDS	((size_t)INT8_MAX)
-
-static bool f3rp70_phy_dump_io_valid_bus_id(const char *bus_id, size_t max_len)
-{
-	size_t len = strnlen(bus_id, max_len);
-
-	if (!len || len == max_len)
-		return false;
-	return strspn(bus_id, F3RP70_PHY_DUMP_BUS_ID_CHARS) == len;
-}
 
 static int f3rp70_phy_dump_io_run_modprobe(char *errbuf, size_t errbuf_size)
 {
@@ -163,7 +152,6 @@ int __f3rp70_phy_dump_io_read_mmd(const struct f3rp70_phy_dump_env *env,
 				  char *errbuf, size_t errbuf_size)
 {
 	int fd;
-	size_t i;
 
 	memset(out, 0, sizeof(*out));
 	out->ifindex = info->ifindex;
@@ -197,30 +185,13 @@ int __f3rp70_phy_dump_io_read_mmd(const struct f3rp70_phy_dump_env *env,
 		return err;
 	}
 
-	if (out->ifindex != info->ifindex ||
-	    out->phy_addr != info->phy_addr ||
-	    out->phy_id != info->phy_id ||
-	    out->reserved != 0 ||
-	    out->end_boottime_ns < out->start_boottime_ns ||
-	    strcmp(out->ifname, info->name) != 0 ||
-	    strcmp(out->bus_id, info->phy_bus) != 0 ||
-	    !out->driver[0]) {
+	/* Guard against sysfs-to-ioctl interface/PHY swap (TOCTOU). */
+	if (strcmp(out->ifname, info->name) != 0 ||
+	    strcmp(out->bus_id, info->phy_bus) != 0) {
 		snprintf(errbuf, errbuf_size,
 			 "kernel returned mismatched MMD identity for %s",
 			 info->name);
 		return -ENODEV;
-	}
-
-	for (i = 0; i < F3RP70_PHY_DUMP_MMD_VALUE_COUNT; i++) {
-		if (out->values[i].devad != f3rp70_phy_dump_args_mmd_list[i].devad ||
-		    out->values[i].reg != f3rp70_phy_dump_args_mmd_list[i].reg ||
-		    out->values[i].reserved != 0 ||
-		    out->values[i].reserved2 != 0) {
-			snprintf(errbuf, errbuf_size,
-				 "kernel returned unexpected MMD register layout for %s",
-				 info->name);
-			return -EINVAL;
-		}
 	}
 
 	return 0;
@@ -231,12 +202,7 @@ int __f3rp70_phy_dump_io_read_converter(const struct f3rp70_phy_dump_env *env,
 					struct f3rp70_phy_dump_converter_read *out,
 					char *errbuf, size_t errbuf_size)
 {
-	uint32_t expected_addr;
 	int fd;
-
-	expected_addr = info->phy_addr == F3RP70_PHY_DUMP_PHY_ADDR_ETH0 ?
-			F3RP70_PHY_DUMP_CONVERTER_ADDR_ETH0 :
-			F3RP70_PHY_DUMP_CONVERTER_ADDR_ETH1;
 
 	memset(out, 0, sizeof(*out));
 	out->ifindex = info->ifindex;
@@ -267,14 +233,6 @@ int __f3rp70_phy_dump_io_read_converter(const struct f3rp70_phy_dump_env *env,
 		snprintf(errbuf, errbuf_size, "close %s failed: %s",
 			 env->dev_path, strerror(-err));
 		return err;
-	}
-
-	if (out->converter_addr != expected_addr || out->reserved != 0 ||
-	    !f3rp70_phy_dump_io_valid_bus_id(out->bus_id, sizeof(out->bus_id))) {
-		snprintf(errbuf, errbuf_size,
-			 "kernel returned invalid converter identity for %s",
-			 info->name);
-		return -EINVAL;
 	}
 
 	return 0;

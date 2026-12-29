@@ -5,6 +5,7 @@
 #include <linux/errno.h>
 #include <linux/jiffies.h>
 #include <linux/kref.h>
+#include <linux/limits.h>
 #include <linux/module.h>
 #include <linux/platform_device.h>
 #include <linux/sched/signal.h>
@@ -52,13 +53,27 @@ static void f3rp70_m3wdt_driver_timer_cb(struct timer_list *t)
 	struct f3rp70_m3wdt *wdt = from_timer(wdt, t, timer);
 	struct pid *target = NULL;
 	unsigned long flags;
+	ktime_t now;
+	s64 delta_ms;
+	unsigned int elapsed_ms = 0;
 	bool expired;
 	bool keep_running;
 	bool hw_mode;
 
 	spin_lock_irqsave(&wdt->lock, flags);
+	now = ktime_get_raw();
+	delta_ms = ktime_ms_delta(now, wdt->last_ktime);
+	if (delta_ms > 0) {
+		elapsed_ms = delta_ms > (s64)UINT_MAX ? UINT_MAX :
+			     (unsigned int)delta_ms;
+		/*
+		 * Advance baseline by the consumed whole milliseconds only so
+		 * sub-millisecond remainders carry over without drift.
+		 */
+		wdt->last_ktime = ktime_add_ms(wdt->last_ktime, elapsed_ms);
+	}
 	hw_mode = f3rp70_m3wdt_state_is_hw(wdt->state.mode);
-	expired = f3rp70_m3wdt_state_tick(&wdt->state, F3RP70_M3WDT_POLL_MS);
+	expired = f3rp70_m3wdt_state_tick(&wdt->state, elapsed_ms);
 	keep_running = wdt->state.running && !wdt->state.expired &&
 		       !wdt->removing;
 	if (hw_mode) {

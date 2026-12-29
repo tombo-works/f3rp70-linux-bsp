@@ -128,30 +128,26 @@ static int f3rp70_m3io_driver_probe(struct platform_device *pdev)
 	if (ret)
 		goto err_put_bus;
 
-	ret = platform_get_irq_optional(pdev, 0);
-	if (ret < 0 && ret != -ENXIO)
+	ret = platform_get_irq(pdev, 0);
+	if (ret < 0)
 		goto err_put_bus;
-	if (ret >= 0) {
-		io->irq = ret;
-		ret = request_threaded_irq(io->irq, NULL,
-					   __f3rp70_m3io_irq_thread,
-					   IRQF_ONESHOT | IRQF_NO_AUTOEN,
-					   "f3rp70-m3io", io);
-		if (ret) {
-			io->irq = -1;
-			goto err_put_bus;
-		}
-		/*
-		 * Keep the shared I/O IRQ unmasked on primary CPUs with a
-		 * parent LR module so hot-added extension units are detected
-		 * even before user space registers any I/O notify slot.
-		 */
-		if (io->monitor_extr) {
-			mutex_lock(&io->lock);
-			io->irq_enabled = true;
-			enable_irq(io->irq);
-			mutex_unlock(&io->lock);
-		}
+	io->irq = ret;
+	ret = request_threaded_irq(io->irq, NULL,
+				   __f3rp70_m3io_irq_thread,
+				   IRQF_ONESHOT | IRQF_NO_AUTOEN,
+				   "f3rp70-m3io", io);
+	if (ret)
+		goto err_put_bus;
+	/*
+	 * Keep the shared I/O IRQ unmasked on primary CPUs with a
+	 * parent LR module so hot-added extension units are detected
+	 * even before user space registers any I/O notify slot.
+	 */
+	if (io->monitor_extr) {
+		mutex_lock(&io->lock);
+		io->irq_enabled = true;
+		enable_irq(io->irq);
+		mutex_unlock(&io->lock);
 	}
 
 	platform_set_drvdata(pdev, io);
@@ -180,8 +176,7 @@ err_unpublish:
 err_free_irq:
 	__f3rp70_m3io_irq_stop(io);
 	platform_set_drvdata(pdev, NULL);
-	if (io->irq >= 0)
-		free_irq(io->irq, io);
+	free_irq(io->irq, io);
 err_put_bus:
 err_put_ctx:
 	kref_put(&io->ref, __f3rp70_m3io_driver_free);
@@ -195,8 +190,7 @@ static void f3rp70_m3io_driver_remove(struct platform_device *pdev)
 	__f3rp70_m3io_unpublish(io);
 	misc_deregister(&io->misc);
 	__f3rp70_m3io_irq_stop(io);
-	if (io->irq >= 0)
-		free_irq(io->irq, io);
+	free_irq(io->irq, io);
 	platform_set_drvdata(pdev, NULL);
 	dev_info(&pdev->dev, "removed\n");
 	kref_put(&io->ref, __f3rp70_m3io_driver_free);

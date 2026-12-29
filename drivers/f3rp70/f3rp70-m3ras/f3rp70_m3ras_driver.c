@@ -7,13 +7,11 @@
 #include <linux/kref.h>
 #include <linux/miscdevice.h>
 #include <linux/module.h>
-#include <linux/msg.h>
 #include <linux/mutex.h>
 #include <linux/of.h>
 #include <linux/of_platform.h>
 #include <linux/platform_device.h>
 #include <linux/slab.h>
-#include <linux/string.h>
 
 #include "f3rp70_m3ras_internal.h"
 
@@ -26,138 +24,6 @@ void __f3rp70_m3ras_driver_free(struct kref *ref)
 	kfree(ras);
 }
 
-static enum f3rp70_bus_ras_source f3rp70_m3ras_driver_bus_src(enum f3rp70_m3ras_bic_source src)
-{
-	return src == F3RP70_M3RAS_BIC_POWER ? F3RP70_BUS_RAS_POWER :
-					       F3RP70_BUS_RAS_LINE;
-}
-
-static int f3rp70_m3ras_driver_read_bic_ctrl(void *context,
-					     enum f3rp70_m3ras_bic_source src,
-					     u8 *value)
-{
-	struct f3rp70_m3ras *ras = context;
-
-	return f3rp70_bus_ras_read_control(ras->bus,
-					   f3rp70_m3ras_driver_bus_src(src),
-					   value);
-}
-
-static int f3rp70_m3ras_driver_write_bic_ctrl(void *context,
-					      enum f3rp70_m3ras_bic_source src,
-					      u8 value)
-{
-	struct f3rp70_m3ras *ras = context;
-
-	return f3rp70_bus_ras_write_control(ras->bus,
-					    f3rp70_m3ras_driver_bus_src(src),
-					    value);
-}
-
-static int f3rp70_m3ras_driver_read_bic_sts(void *context,
-					    enum f3rp70_m3ras_bic_source src,
-					    u8 *value)
-{
-	struct f3rp70_m3ras *ras = context;
-
-	return f3rp70_bus_ras_read_status(ras->bus,
-					  f3rp70_m3ras_driver_bus_src(src),
-					  value);
-}
-
-static int f3rp70_m3ras_driver_write_bic_sts(void *context,
-					     enum f3rp70_m3ras_bic_source src,
-					     u8 value)
-{
-	struct f3rp70_m3ras *ras = context;
-
-	return f3rp70_bus_ras_write_status(ras->bus,
-					   f3rp70_m3ras_driver_bus_src(src),
-					   value);
-}
-
-static int f3rp70_m3ras_driver_read_alarm_ctrl(void *context, u32 *value)
-{
-	struct f3rp70_m3ras *ras = context;
-
-	return f3rp70_bus_ras_read_alarm_control(ras->bus, value);
-}
-
-static int f3rp70_m3ras_driver_write_alarm_ctrl(void *context, u32 value)
-{
-	struct f3rp70_m3ras *ras = context;
-
-	return f3rp70_bus_ras_write_alarm_control(ras->bus, value);
-}
-
-static int f3rp70_m3ras_driver_read_alarm_sts(void *context, u32 *value)
-{
-	struct f3rp70_m3ras *ras = context;
-
-	return f3rp70_bus_ras_read_alarm_status(ras->bus, value);
-}
-
-static void f3rp70_m3ras_driver_failed(void *context,
-				       enum f3rp70_m3ras_failure_stage stage,
-				       long error)
-{
-	struct f3rp70_m3ras *ras = context;
-	struct f3rp70_m3ras_diag *diag = &ras->diag[stage];
-
-	diag->failures++;
-	if (!diag->reported || diag->error != error)
-		dev_err(ras->dev, "RAS failure stage=%u error=%ld failures=%llu\n",
-			stage, error, diag->failures);
-	else
-		dev_err_ratelimited(ras->dev,
-				    "RAS repeated failure stage=%u error=%ld failures=%llu\n",
-				    stage, error, diag->failures);
-	diag->error = error;
-	diag->reported = true;
-}
-
-static void f3rp70_m3ras_driver_recovered(struct f3rp70_m3ras *ras,
-					  enum f3rp70_m3ras_failure_stage stage)
-{
-	if (ras->diag[stage].reported) {
-		dev_info(ras->dev, "RAS recovered stage=%u failures=%llu\n",
-			 stage, ras->diag[stage].failures);
-		ras->diag[stage].reported = false;
-	}
-}
-
-static int f3rp70_m3ras_driver_log(void *context,
-				   enum f3rp70_m3ras_failure_stage stage,
-				   const char *message)
-{
-	struct f3rp70_m3ras *ras = context;
-	char buffer[F3RP70_SRAM_LOG_MESSAGE_SIZE] = { 0 };
-	int ret;
-
-	if (!ras->sram)
-		return -ENODEV;
-
-	strscpy(buffer, message, sizeof(buffer));
-	ret = f3rp70_sram_log_add(ras->sram, buffer);
-	if (!ret)
-		f3rp70_m3ras_driver_recovered(ras, stage);
-	return ret;
-}
-
-static long f3rp70_m3ras_driver_send(void *context, int qid, long type,
-				     const void *text, size_t size)
-{
-	struct f3rp70_m3ras *ras = context;
-	long ret = f3rp70_do_msgsnd(qid, type, text, size);
-
-	if (!ret)
-		f3rp70_m3ras_driver_recovered(ras,
-					      type == F3RP70_M3RAS_FAIL_TYPE ?
-					      F3RP70_M3RAS_FAIL_SEND :
-					      F3RP70_M3RAS_HEAT_SEND);
-	return ret;
-}
-
 static irqreturn_t f3rp70_m3ras_driver_irq_thread(int irq, void *context)
 {
 	struct f3rp70_m3ras *ras = context;
@@ -165,16 +31,22 @@ static irqreturn_t f3rp70_m3ras_driver_irq_thread(int irq, void *context)
 	int handled;
 
 	mutex_lock(&ras->lock);
-	if (!ras->alarm.stopping) {
+	if (!ras->stopping) {
+		/*
+		 * SPI 29 (fail) and SPI 54 (alarm) are IRQ_TYPE_LEVEL_HIGH:
+		 * if HW mask writes fail (handled < 0), mask the GIC line
+		 * immediately so an uncleared level line cannot storm and
+		 * starve the PREEMPT_RT CPU.
+		 */
 		if (irq == ras->fail_irq) {
-			handled = f3rp70_m3ras_alarm_handle_fail(&ras->alarm);
+			handled = __f3rp70_m3ras_alarm_handle_fail(ras);
 			if (handled < 0 && ras->fail_irq_enabled) {
 				disable_irq_nosync(ras->fail_irq);
 				ras->fail_irq_enabled = false;
 			}
 			result = handled ? IRQ_HANDLED : IRQ_NONE;
 		} else {
-			handled = f3rp70_m3ras_alarm_handle_pl(&ras->alarm);
+			handled = __f3rp70_m3ras_alarm_handle_pl(ras);
 			if (handled < 0 && ras->alarm_irq_enabled) {
 				disable_irq_nosync(ras->alarm_irq);
 				ras->alarm_irq_enabled = false;
@@ -206,6 +78,10 @@ static int f3rp70_m3ras_driver_acquire_sram(struct device *dev,
 	if (!sram_pdev)
 		return -EPROBE_DEFER;
 
+	/*
+	 * Acquire f3rp70-sram before adding the device_link so built-in (=y)
+	 * boot cleanly returns -EPROBE_DEFER until f3rp70-sram has probed.
+	 */
 	ret = f3rp70_sram_get(&sram_pdev->dev, &ras->sram);
 	if (ret) {
 		put_device(&sram_pdev->dev);
@@ -225,8 +101,8 @@ static int f3rp70_m3ras_driver_acquire_sram(struct device *dev,
 static void f3rp70_m3ras_driver_stop(struct f3rp70_m3ras *ras)
 {
 	mutex_lock(&ras->lock);
-	if (!ras->alarm.stopping)
-		f3rp70_m3ras_alarm_stop(&ras->alarm);
+	if (!ras->stopping)
+		__f3rp70_m3ras_alarm_stop(ras);
 	if (ras->fail_irq_enabled) {
 		disable_irq_nosync(ras->fail_irq);
 		ras->fail_irq_enabled = false;
@@ -242,22 +118,10 @@ static void f3rp70_m3ras_driver_stop(struct f3rp70_m3ras *ras)
 		synchronize_irq(ras->alarm_irq);
 }
 
-static int f3rp70_m3ras_driver_get_irq(struct platform_device *pdev,
-				       const char *name, unsigned int index)
-{
-	if (platform_get_resource_byname(pdev, IORESOURCE_IRQ, "fail") ||
-	    platform_get_resource_byname(pdev, IORESOURCE_IRQ, "alarm"))
-		return platform_get_irq_byname_optional(pdev, name);
-	return platform_get_irq_optional(pdev, index);
-}
-
 static int f3rp70_m3ras_driver_probe(struct platform_device *pdev)
 {
 	struct device *dev = &pdev->dev;
 	struct f3rp70_m3ras *ras;
-	struct f3rp70_m3ras_hw_ops hw = { 0 };
-	struct f3rp70_m3ras_services services;
-	u32 alarm_ctl = 0;
 	int ret;
 
 	if (!dev->parent)
@@ -282,34 +146,16 @@ static int f3rp70_m3ras_driver_probe(struct platform_device *pdev)
 	if (ret)
 		goto err_put_bus;
 
-	/* Probe PL ICR alarm availability through Level 1 f3rp70-bus. */
-	ras->pl_alarm_ready =
-		f3rp70_bus_ras_read_alarm_control(ras->bus, &alarm_ctl) == 0;
-
-	hw = (struct f3rp70_m3ras_hw_ops) {
-		.context = ras,
-		.read_bic_control = f3rp70_m3ras_driver_read_bic_ctrl,
-		.write_bic_control = f3rp70_m3ras_driver_write_bic_ctrl,
-		.read_bic_status = f3rp70_m3ras_driver_read_bic_sts,
-		.write_bic_status = f3rp70_m3ras_driver_write_bic_sts,
-		.read_alarm_control = ras->pl_alarm_ready ?
-				      f3rp70_m3ras_driver_read_alarm_ctrl : NULL,
-		.write_alarm_control = ras->pl_alarm_ready ?
-				       f3rp70_m3ras_driver_write_alarm_ctrl : NULL,
-		.read_alarm_status = ras->pl_alarm_ready ?
-				     f3rp70_m3ras_driver_read_alarm_sts : NULL,
-	};
-	services = (struct f3rp70_m3ras_services) {
-		.context = ras,
-		.log = f3rp70_m3ras_driver_log,
-		.send = f3rp70_m3ras_driver_send,
-		.failed = f3rp70_m3ras_driver_failed,
-	};
-	ret = f3rp70_m3ras_alarm_init(&ras->alarm, &hw, &services);
+	ret = __f3rp70_m3ras_alarm_init(ras);
 	if (ret)
 		goto err_put_sram;
 
-	ret = f3rp70_m3ras_driver_get_irq(pdev, "fail", 0);
+	/*
+	 * Use manual request_threaded_irq()/free_irq() rather than devm_*:
+	 * devm teardown runs after remove() releases sram/bus handles, which
+	 * would allow a late IRQ thread to dereference freed Level 1 handles.
+	 */
+	ret = platform_get_irq_byname_optional(pdev, "fail");
 	if (ret < 0 && ret != -ENXIO)
 		goto err_put_sram;
 	if (ret >= 0) {
@@ -324,7 +170,7 @@ static int f3rp70_m3ras_driver_probe(struct platform_device *pdev)
 		}
 	}
 
-	ret = f3rp70_m3ras_driver_get_irq(pdev, "alarm", 1);
+	ret = platform_get_irq_byname_optional(pdev, "alarm");
 	if (ret < 0 && ret != -ENXIO)
 		goto err_free_fail_irq;
 	if (ret >= 0) {
@@ -347,12 +193,10 @@ static int f3rp70_m3ras_driver_probe(struct platform_device *pdev)
 		ras->fail_irq_enabled = true;
 	}
 	if (ras->alarm_irq >= 0) {
-		if (ras->pl_alarm_ready) {
-			ret = f3rp70_m3ras_alarm_enable_monitors(&ras->alarm);
-			if (ret)
-				dev_warn(dev, "failed to arm PL alarm monitors: %d\n",
-					 ret);
-		}
+		ret = __f3rp70_m3ras_alarm_enable_monitors(ras);
+		if (ret)
+			dev_warn(dev, "failed to arm PL alarm monitors: %d\n",
+				 ret);
 		enable_irq(ras->alarm_irq);
 		ras->alarm_irq_enabled = true;
 	}

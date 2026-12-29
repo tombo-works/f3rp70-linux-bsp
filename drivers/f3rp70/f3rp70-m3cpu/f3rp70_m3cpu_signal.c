@@ -64,49 +64,29 @@ void f3rp70_m3cpu_signal_encode_subunit(unsigned int unit,
 	out[F3RP70_M3CPU_EVENT_SUBCODE] = F3RP70_M3CPU_SUBUNIT_SUBCODE;
 }
 
-long f3rp70_m3cpu_signal_notify(int qid, unsigned int slot,
-				const void *event, size_t size,
-				const struct f3rp70_m3cpu_sender *sender)
+int f3rp70_m3cpu_signal_decode(unsigned int slot, const void *event,
+			       size_t size, struct f3rp70_m3cpu_message *out)
 {
 	const unsigned char *bytes = event;
-	struct f3rp70_m3cpu_message message;
 	unsigned int i;
-	long error;
 
-	if (!sender || !sender->send)
+	if (!event || !out || slot < 1 || slot > F3RP70_M3CPU_SLOTS)
 		return -EINVAL;
-	if (!event || slot < 1 || slot > F3RP70_M3CPU_SLOTS) {
-		error = -EINVAL;
-		goto failed;
-	}
 	if (size != F3RP70_M3CPU_SIGNAL_SIZE ||
 	    bytes[F3RP70_M3CPU_EVENT_CODE] != F3RP70_M3CPU_SIGNAL_CODE ||
 	    bytes[F3RP70_M3CPU_EVENT_LENGTH] != F3RP70_M3CPU_SIGNAL_SIZE ||
-	    bytes[F3RP70_M3CPU_EVENT_SUBCODE] != F3RP70_M3CPU_SIGNAL_SUBCODE) {
-		error = -EPROTO;
-		goto failed;
-	}
-	if (qid < 0)
-		return 0;
+	    bytes[F3RP70_M3CPU_EVENT_SUBCODE] != F3RP70_M3CPU_SIGNAL_SUBCODE)
+		return -EPROTO;
 
-	memset(&message, 0, sizeof(message));
-	message.slot = (s32)slot;
+	memset(out, 0, sizeof(*out));
+	out->slot = (s32)slot;
 	/* COM name stores adjacent bytes swapped; restore the libm3 order. */
-	for (i = 0; i < sizeof(message.name); i += 2) {
-		message.name[i] = bytes[F3RP70_M3CPU_SIGNAL_NAME + i + 1];
-		message.name[i + 1] = bytes[F3RP70_M3CPU_SIGNAL_NAME + i];
+	for (i = 0; i < sizeof(out->name); i += 2) {
+		out->name[i] = bytes[F3RP70_M3CPU_SIGNAL_NAME + i + 1];
+		out->name[i + 1] = bytes[F3RP70_M3CPU_SIGNAL_NAME + i];
 	}
 	/* Numeric data is a little-endian u16, not pair-swapped. */
-	message.data = bytes[F3RP70_M3CPU_SIGNAL_DATA] |
-		       ((u16)bytes[F3RP70_M3CPU_SIGNAL_DATA + 1] << 8);
-	error = sender->send(sender->context, qid, F3RP70_M3CPU_MSGTYPE,
-			     &message, sizeof(message));
-	if (error > 0)
-		error = -EPROTO;
-	if (!error)
-		return 0;
-failed:
-	if (sender->failed)
-		sender->failed(sender->context, error);
-	return error;
+	out->data = bytes[F3RP70_M3CPU_SIGNAL_DATA] |
+		    ((u16)bytes[F3RP70_M3CPU_SIGNAL_DATA + 1] << 8);
+	return 0;
 }

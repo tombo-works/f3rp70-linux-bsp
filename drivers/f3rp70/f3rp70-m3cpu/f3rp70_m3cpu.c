@@ -22,7 +22,7 @@ int __f3rp70_m3cpu_publish(struct f3rp70_m3cpu *cpu)
 		ret = -EBUSY;
 	} else {
 		mutex_lock(&cpu->lock);
-		cpu->removing = false;
+		WRITE_ONCE(cpu->removing, false);
 		mutex_unlock(&cpu->lock);
 		f3rp70_m3cpu_registered = cpu;
 	}
@@ -41,7 +41,7 @@ void __f3rp70_m3cpu_unpublish(struct f3rp70_m3cpu *cpu)
 	 * same critical section as removing = true so the threaded ISR cannot
 	 * return IRQ_NONE on an unmasked line during remove().
 	 */
-	cpu->removing = true;
+	WRITE_ONCE(cpu->removing, true);
 	__f3rp70_m3cpu_event_mask_irq_locked(cpu);
 	__f3rp70_m3cpu_event_wake_all_cmds_locked(cpu);
 	mutex_unlock(&cpu->lock);

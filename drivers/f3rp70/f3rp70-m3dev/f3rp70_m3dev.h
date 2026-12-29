@@ -39,8 +39,8 @@ void f3rp70_m3dev_put(struct f3rp70_m3dev *dev);
  * relay_b APIs use 1 byte (0/1) per relay.
  *
  * Returns 0 on success, -EINVAL for NULL handle/buffer, -ENODEV if the
- * handle has been unpublished or the backing SRAM is unavailable, or the
- * 4.14-compatible negative m3dev error code (e.g. -392/-393/-396/-397/-398).
+ * backing SRAM/bus is unavailable, or the 4.14-compatible negative m3dev
+ * error code (e.g. -392/-393/-396/-397/-398).
  */
 int f3rp70_m3dev_read_internal_relay(struct f3rp70_m3dev *dev,
 				     s32 no, s32 num, u16 *out);
@@ -79,9 +79,6 @@ int f3rp70_m3dev_write_com_reg(struct f3rp70_m3dev *dev,
  */
 #define F3RP70_M3DEV_LINK_SYSTEM_COUNT	F3RP70_M3DEV_LINK_SYSTEMS
 
-int f3rp70_m3dev_set_link_config(struct f3rp70_m3dev *dev,
-				 const u16 relay_count[F3RP70_M3DEV_LINK_SYSTEM_COUNT],
-				 const u16 register_count[F3RP70_M3DEV_LINK_SYSTEM_COUNT]);
 int f3rp70_m3dev_get_link_config(struct f3rp70_m3dev *dev,
 				 u16 relay_count[F3RP70_M3DEV_LINK_SYSTEM_COUNT],
 				 u16 register_count[F3RP70_M3DEV_LINK_SYSTEM_COUNT]);

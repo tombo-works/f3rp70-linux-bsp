@@ -66,13 +66,6 @@ struct f3rp70_m3cpu_message {
 	u16 reserved;
 };
 
-struct f3rp70_m3cpu_sender {
-	void *context;
-	long (*send)(void *context, int qid, long type, const void *text,
-		     size_t size);
-	void (*failed)(void *context, long error); /* Optional failure hook. */
-};
-
 void f3rp70_m3cpu_signal_encode(unsigned int unit,
 				const char name[F3RP70_M3CPU_NAME_LEN],
 				u16 data,
@@ -81,8 +74,7 @@ void f3rp70_m3cpu_signal_encode_mcom(unsigned int self_slot, u16 req_id,
 				     unsigned char out[F3RP70_M3CPU_MCOM_EVENT_SIZE]);
 void f3rp70_m3cpu_signal_encode_subunit(unsigned int unit,
 					unsigned char out[F3RP70_M3CPU_SUBUNIT_EVENT_SIZE]);
-long f3rp70_m3cpu_signal_notify(int qid, unsigned int slot,
-				const void *event, size_t size,
-				const struct f3rp70_m3cpu_sender *sender);
+int f3rp70_m3cpu_signal_decode(unsigned int slot, const void *event,
+			       size_t size, struct f3rp70_m3cpu_message *out);
 
 #endif

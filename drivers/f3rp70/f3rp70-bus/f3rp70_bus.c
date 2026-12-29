@@ -32,7 +32,8 @@ int f3rp70_bus_get(struct device *supplier, struct f3rp70_bus **bus)
 		return -EINVAL;
 	*bus = NULL;
 	mutex_lock(&f3rp70_bus_registry_lock);
-	if (f3rp70_bus_registered && f3rp70_bus_registered->dev == supplier) {
+	if (f3rp70_bus_registered &&
+	    f3rp70_bus_registered->dev == supplier) {
 		if (!try_module_get(THIS_MODULE)) {
 			ret = -ENODEV;
 		} else {
@@ -54,7 +55,8 @@ int f3rp70_bus_get_active(struct f3rp70_bus **bus)
 		return -EINVAL;
 	*bus = NULL;
 	mutex_lock(&f3rp70_bus_registry_lock);
-	if (f3rp70_bus_registered && try_module_get(THIS_MODULE)) {
+	if (f3rp70_bus_registered &&
+	    try_module_get(THIS_MODULE)) {
 		*bus = f3rp70_bus_registered;
 		kref_get(&(*bus)->ref);
 		ret = 0;
@@ -82,6 +84,7 @@ EXPORT_SYMBOL_GPL(f3rp70_bus_put);
 int __f3rp70_bus_publish(struct f3rp70_bus *bus)
 {
 	unsigned long flags;
+	int ret;
 
 	mutex_lock(&f3rp70_bus_registry_lock);
 	if (f3rp70_bus_registered) {
@@ -89,6 +92,12 @@ int __f3rp70_bus_publish(struct f3rp70_bus *bus)
 		return -EBUSY;
 	}
 	mutex_lock(&bus->lock);
+	ret = f3rp70_bus_irq_table_init(&bus->ops, bus->system.self_slot);
+	if (ret) {
+		mutex_unlock(&bus->lock);
+		mutex_unlock(&f3rp70_bus_registry_lock);
+		return ret;
+	}
 	bus->live = true;
 	raw_spin_lock_irqsave(&bus->wdt_lock, flags);
 	bus->wdt_live = true;
@@ -107,19 +116,20 @@ void __f3rp70_bus_unpublish(struct f3rp70_bus *bus)
 	unsigned long flags;
 
 	mutex_lock(&f3rp70_bus_registry_lock);
-	if (f3rp70_bus_registered == bus)
-		f3rp70_bus_registered = NULL;
 	mutex_lock(&bus->lock);
 	raw_spin_lock_irqsave(&bus->wdt_lock, flags);
 	bus->wdt_live = false;
 	raw_spin_unlock_irqrestore(&bus->wdt_lock, flags);
 	bus->live = false;
+	f3rp70_bus_irq_table_clear(&bus->ops);
 	mutex_unlock(&bus->lock);
 	mutex_lock(&bus->dma_lock);
 	bus->dma_live = false;
 	bus->dma_ch3_io_busy = false;
 	bus->dma_ch3_flc_busy = false;
 	mutex_unlock(&bus->dma_lock);
+	if (f3rp70_bus_registered == bus)
+		f3rp70_bus_registered = NULL;
 	mutex_unlock(&f3rp70_bus_registry_lock);
 }
 
@@ -326,11 +336,7 @@ int f3rp70_bus_ras_read_alarm_control(struct f3rp70_bus *bus, u32 *value)
 	ret = __f3rp70_bus_lock_live(bus);
 	if (ret)
 		return ret;
-	if (!bus->pl_icr_ready)
-		ret = -ENODEV;
-	else
-		ret = f3rp70_bus_access_ras_read_alarm_control(&bus->ops,
-							       value);
+	ret = f3rp70_bus_access_ras_read_alarm_control(&bus->ops, value);
 	mutex_unlock(&bus->lock);
 	return ret;
 }
@@ -345,11 +351,7 @@ int f3rp70_bus_ras_write_alarm_control(struct f3rp70_bus *bus, u32 value)
 	ret = __f3rp70_bus_lock_live(bus);
 	if (ret)
 		return ret;
-	if (!bus->pl_icr_ready)
-		ret = -ENODEV;
-	else
-		ret = f3rp70_bus_access_ras_write_alarm_control(&bus->ops,
-								value);
+	ret = f3rp70_bus_access_ras_write_alarm_control(&bus->ops, value);
 	mutex_unlock(&bus->lock);
 	return ret;
 }
@@ -364,10 +366,7 @@ int f3rp70_bus_ras_read_alarm_status(struct f3rp70_bus *bus, u32 *value)
 	ret = __f3rp70_bus_lock_live(bus);
 	if (ret)
 		return ret;
-	if (!bus->pl_icr_ready)
-		ret = -ENODEV;
-	else
-		ret = f3rp70_bus_access_ras_read_alarm_status(&bus->ops, value);
+	ret = f3rp70_bus_access_ras_read_alarm_status(&bus->ops, value);
 	mutex_unlock(&bus->lock);
 	return ret;
 }
@@ -396,8 +395,7 @@ int f3rp70_bus_ras_read_cpu_status(struct f3rp70_bus *bus,
 {
 	int ret;
 
-	if (!bus || !status || !target_slot ||
-	    target_slot > F3RP70_BUS_CPU_SLOTS)
+	if (!bus || !status)
 		return -EINVAL;
 	ret = __f3rp70_bus_lock_live(bus);
 	if (ret)
@@ -414,7 +412,7 @@ int f3rp70_bus_ras_send_cpu_fail(struct f3rp70_bus *bus,
 {
 	int ret;
 
-	if (!bus || !target_slot || target_slot > F3RP70_BUS_CPU_SLOTS)
+	if (!bus)
 		return -EINVAL;
 	ret = __f3rp70_bus_lock_live(bus);
 	if (ret)
@@ -445,7 +443,7 @@ int f3rp70_bus_ras_read_lr_status(struct f3rp70_bus *bus, unsigned int slot,
 {
 	int ret;
 
-	if (!bus || !status || !slot || slot > F3RP70_BUS_SLOTS)
+	if (!bus || !status)
 		return -EINVAL;
 	ret = __f3rp70_bus_lock_live(bus);
 	if (ret)

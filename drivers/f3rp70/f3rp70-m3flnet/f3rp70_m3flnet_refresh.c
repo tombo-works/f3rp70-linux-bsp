@@ -101,14 +101,15 @@ static int f3rp70_m3flnet_refresh_in_locked(struct f3rp70_m3flnet *flnet,
 			continue;
 		}
 
-		ret = __f3rp70_m3flnet_io_read_com1_locked(flnet, table_no,
-							   stn.l_address,
-							   stn.l_size);
+		ret = __f3rp70_m3flnet_io_read_com_locked(flnet, table_no,
+							  false, stn.l_address,
+							  stn.l_size);
 		if (!ret)
-			ret = __f3rp70_m3flnet_io_read_com2_locked(flnet,
-								   table_no,
-								   stn.w_address,
-								   stn.w_size);
+			ret = __f3rp70_m3flnet_io_read_com_locked(flnet,
+								  table_no,
+								  true,
+								  stn.w_address,
+								  stn.w_size);
 
 		/*
 		 * Always attempt sprdend_ON after reading a node frame so the
@@ -237,7 +238,7 @@ static void f3rp70_m3flnet_refresh_out_locked(struct f3rp70_m3flnet *flnet,
 				    mod->sys_no, ret);
 }
 
-void __f3rp70_m3flnet_refresh_cycle(struct f3rp70_m3flnet *flnet)
+static void f3rp70_m3flnet_refresh_cycle(struct f3rp70_m3flnet *flnet)
 {
 	ktime_t start;
 	s64 elapsed_us;
@@ -280,6 +281,7 @@ int __f3rp70_m3flnet_refresh_thread(void *data)
 	while (!kthread_should_stop()) {
 		bool started, ms_mode;
 		int ticks;
+		u32 gen;
 
 		wait_event_idle(flnet->start_wq,
 				READ_ONCE(flnet->started) ||
@@ -291,20 +293,23 @@ int __f3rp70_m3flnet_refresh_thread(void *data)
 		started = flnet->started;
 		ms_mode = flnet->ms_mode;
 		ticks = flnet->ticks;
+		gen = READ_ONCE(flnet->period_gen);
 		mutex_unlock(&flnet->status_lock);
 		if (!started)
 			continue;
 
-		__f3rp70_m3flnet_refresh_cycle(flnet);
+		f3rp70_m3flnet_refresh_cycle(flnet);
 
 		ticks = __f3rp70_m3flnet_refresh_clamp_period(ticks, ms_mode);
 		if (ms_mode)
 			wait_event_interruptible_hrtimeout(flnet->start_wq,
-							   kthread_should_stop(),
+							   kthread_should_stop() ||
+							   READ_ONCE(flnet->period_gen) != gen,
 							   ms_to_ktime(ticks));
 		else
 			wait_event_idle_timeout(flnet->start_wq,
-						kthread_should_stop(),
+						kthread_should_stop() ||
+						READ_ONCE(flnet->period_gen) != gen,
 						(unsigned long)ticks);
 	}
 	return 0;

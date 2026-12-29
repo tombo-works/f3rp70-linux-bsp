@@ -21,7 +21,7 @@ static_assert(F3RP70_M3CPU_EVENT_MAX ==
 
 static int f3rp70_m3cpu_event_ring_fault(struct f3rp70_m3cpu_event_ring_state *state,
 					 const struct f3rp70_m3cpu_event_ring_ops *ops,
-					 int error,
+					 void *context, int error,
 					 enum f3rp70_m3cpu_ring_stage stage,
 					 unsigned int ring)
 {
@@ -32,7 +32,7 @@ static int f3rp70_m3cpu_event_ring_fault(struct f3rp70_m3cpu_event_ring_state *s
 #else
 	state->error = err;
 #endif
-	ops->failed(ops->context, err, stage, ring);
+	ops->failed(context, err, stage, ring);
 	return err;
 }
 
@@ -135,6 +135,7 @@ static enum f3rp70_m3cpu_event_kind f3rp70_m3cpu_event_ring_kind(unsigned int ri
 
 static int f3rp70_m3cpu_event_ring_drain_one(struct f3rp70_m3cpu_event_ring_state *state,
 					     const struct f3rp70_m3cpu_event_ring_ops *ops,
+					     void *context,
 					     struct f3rp70_m3cpu_event_ring *ring,
 					     unsigned int index)
 {
@@ -150,30 +151,35 @@ static int f3rp70_m3cpu_event_ring_drain_one(struct f3rp70_m3cpu_event_ring_stat
 		offset = ring->pop + F3RP70_M3CPU_EVENT_LENGTH;
 		if (offset > ring->end)
 			offset = ring->start;
-		error = ops->read(ops->context, offset,
+		error = ops->read(context, offset,
 				  &event[F3RP70_M3CPU_EVENT_LENGTH]);
 		if (error)
-			return f3rp70_m3cpu_event_ring_fault(state, ops, error,
+			return f3rp70_m3cpu_event_ring_fault(state, ops, context,
+							     error,
 							     F3RP70_M3CPU_RING_READ_ERROR,
 							     index);
 		length = event[F3RP70_M3CPU_EVENT_LENGTH];
 		if (length < F3RP70_M3CPU_EVENT_HEADER || length > sizeof(event) ||
 		    (length & 1) || length > available)
-			return f3rp70_m3cpu_event_ring_fault(state, ops, -EBADMSG,
+			return f3rp70_m3cpu_event_ring_fault(state, ops, context,
+							     -EBADMSG,
 							     F3RP70_M3CPU_RING_RECORD_ERROR,
 							     index);
 		offset = ring->pop;
 		for (i = 0; i < length; i++) {
-			error = ops->read(ops->context, offset, &event[i]);
+			error = ops->read(context, offset, &event[i]);
 			if (error)
-				return f3rp70_m3cpu_event_ring_fault(state, ops, error,
+				return f3rp70_m3cpu_event_ring_fault(state, ops,
+								     context,
+								     error,
 								     F3RP70_M3CPU_RING_READ_ERROR,
 								     index);
 			if (++offset > ring->end)
 				offset = ring->start;
 		}
 		if (event[F3RP70_M3CPU_EVENT_LENGTH] != length)
-			return f3rp70_m3cpu_event_ring_fault(state, ops, -EBADMSG,
+			return f3rp70_m3cpu_event_ring_fault(state, ops, context,
+							     -EBADMSG,
 							     F3RP70_M3CPU_RING_RECORD_ERROR,
 							     index);
 		kind = f3rp70_m3cpu_event_ring_kind(index, event);
@@ -181,17 +187,20 @@ static int f3rp70_m3cpu_event_ring_drain_one(struct f3rp70_m3cpu_event_ring_stat
 		     length != F3RP70_M3CPU_SIGNAL_SIZE) ||
 		    (kind == F3RP70_M3CPU_EVENT_COMMAND_END &&
 		     length != F3RP70_M3CPU_MCOM_EVENT_SIZE))
-			return f3rp70_m3cpu_event_ring_fault(state, ops, -EBADMSG,
+			return f3rp70_m3cpu_event_ring_fault(state, ops, context,
+							     -EBADMSG,
 							     F3RP70_M3CPU_RING_RECORD_ERROR,
 							     index);
-		error = ops->handle(ops->context, kind, index, event, length);
+		error = ops->handle(context, kind, index, event, length);
 		if (error)
-			return f3rp70_m3cpu_event_ring_fault(state, ops, error,
+			return f3rp70_m3cpu_event_ring_fault(state, ops, context,
+							     error,
 							     F3RP70_M3CPU_RING_HANDLER_ERROR,
 							     index);
-		error = ops->publish_pop(ops->context, index, offset);
+		error = ops->publish_pop(context, index, offset);
 		if (error)
-			return f3rp70_m3cpu_event_ring_fault(state, ops, error,
+			return f3rp70_m3cpu_event_ring_fault(state, ops, context,
+							     error,
 							     F3RP70_M3CPU_RING_POP_ERROR,
 							     index);
 		ring->pop = offset;
@@ -202,7 +211,8 @@ static int f3rp70_m3cpu_event_ring_drain_one(struct f3rp70_m3cpu_event_ring_stat
 }
 
 int f3rp70_m3cpu_event_ring_drain(struct f3rp70_m3cpu_event_ring_state *state,
-				  const struct f3rp70_m3cpu_event_ring_ops *ops)
+				  const struct f3rp70_m3cpu_event_ring_ops *ops,
+				  void *context)
 {
 	struct f3rp70_m3cpu_event_ring rings[F3RP70_M3CPU_RINGS];
 	unsigned int before, i;
@@ -214,21 +224,22 @@ int f3rp70_m3cpu_event_ring_drain(struct f3rp70_m3cpu_event_ring_state *state,
 	if (state->error)
 		return state->error;
 
-	error = ops->snapshot(ops->context, rings);
+	error = ops->snapshot(context, rings);
 	if (error)
-		return f3rp70_m3cpu_event_ring_fault(state, ops, error,
+		return f3rp70_m3cpu_event_ring_fault(state, ops, context, error,
 						     F3RP70_M3CPU_RING_SNAPSHOT_ERROR,
 						     F3RP70_M3CPU_RINGS);
 	for (i = 0; i < F3RP70_M3CPU_RINGS; i++) {
 		if (!f3rp70_m3cpu_event_ring_valid(&rings[i], i))
-			return f3rp70_m3cpu_event_ring_fault(state, ops, -EINVAL,
+			return f3rp70_m3cpu_event_ring_fault(state, ops,
+							     context, -EINVAL,
 							     F3RP70_M3CPU_RING_LAYOUT_ERROR,
 							     i);
 	}
 
 	before = state->processed;
 	for (i = 0; i < F3RP70_M3CPU_RINGS; i++) {
-		error = f3rp70_m3cpu_event_ring_drain_one(state, ops,
+		error = f3rp70_m3cpu_event_ring_drain_one(state, ops, context,
 							  &rings[i], i);
 		if (error)
 			return error;

@@ -15,7 +15,7 @@
 | `CONFIG_F3RP70_RTC` | `f3rp70-rtc` | PL ブリッジ経由バッテリバックアップ RTC（1970〜2069 年 UTC、64-bit `time64_t` 対応） |
 | `CONFIG_F3RP70_BUS` | `f3rp70-bus` | PL/M3 バックプレーンバス・IODMAC・IRQ ルーティング・マルチ CPU 共有メモリ・サブユニット検出/ホットアド・子 `platform_device` 登録 |
 
-> **Level 1 Kconfig 前提条件**: `CONFIG_F3RP70_SRAM` は `OF && HAS_IOMEM && MTD && !MTD_PARTITIONED_MASTER`、`CONFIG_F3RP70_RTC` は `OF && HAS_IOMEM && RTC_CLASS && !RTC_INTF_DEV_UIE_EMUL` を必須とします（`MTD_PARTITIONED_MASTER`・`RTC_INTF_DEV_UIE_EMUL` はいずれも `configs/f3rp70-base.fragment` で無効化済み）。
+> **Level 1 Kconfig 前提条件**: `CONFIG_F3RP70_SRAM` は `OF && HAS_IOMEM && MTD && MTD_OF_PARTS && !MTD_PARTITIONED_MASTER`、`CONFIG_F3RP70_RTC` は `OF && HAS_IOMEM && RTC_CLASS && !RTC_INTF_DEV_UIE_EMUL` を必須とします（`configs/f3rp70-base.fragment` で `MTD_OF_PARTS=y` を有効化し、`MTD_PARTITIONED_MASTER`・`RTC_INTF_DEV_UIE_EMUL` をいずれも無効化済み）。
 
 ### Level 2: コア M3 サブシステム層（6 ドライバ）
 

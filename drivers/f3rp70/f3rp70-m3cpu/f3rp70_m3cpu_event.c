@@ -31,23 +31,6 @@ void __f3rp70_m3cpu_event_mask_irq_locked(struct f3rp70_m3cpu *cpu)
 	}
 }
 
-void __f3rp70_m3cpu_event_update_irq_locked(struct f3rp70_m3cpu *cpu)
-{
-	/*
-	 * Keep SPI 31 unmasked while healthy (matching 4.14) so signals for
-	 * unregistered slots are continuously drained and never wedge the
-	 * 238-byte DCA ring or deliver stale events upon later ENABLE.
-	 */
-	if (!cpu->removing && !cpu->ring_state.error && cpu->irq >= 0) {
-		if (!cpu->irq_enabled) {
-			cpu->irq_enabled = true;
-			enable_irq(cpu->irq);
-		}
-	} else {
-		__f3rp70_m3cpu_event_mask_irq_locked(cpu);
-	}
-}
-
 void __f3rp70_m3cpu_event_wake_all_cmds_locked(struct f3rp70_m3cpu *cpu)
 {
 	unsigned int i;
@@ -58,11 +41,11 @@ void __f3rp70_m3cpu_event_wake_all_cmds_locked(struct f3rp70_m3cpu *cpu)
 	}
 }
 
-static void f3rp70_m3cpu_event_report_error(struct f3rp70_m3cpu *cpu,
-					    int error,
+static void f3rp70_m3cpu_event_report_error(void *context, int error,
 					    enum f3rp70_m3cpu_ring_stage stage,
 					    unsigned int ring)
 {
+	struct f3rp70_m3cpu *cpu = context;
 	int err_led;
 
 	cpu->failures++;
@@ -79,13 +62,6 @@ static void f3rp70_m3cpu_event_report_error(struct f3rp70_m3cpu *cpu,
 		error, stage, ring, cpu->failures);
 	__f3rp70_m3cpu_event_mask_irq_locked(cpu);
 	__f3rp70_m3cpu_event_wake_all_cmds_locked(cpu);
-}
-
-static void f3rp70_m3cpu_event_ring_failed(void *context, int error,
-					   enum f3rp70_m3cpu_ring_stage stage,
-					   unsigned int ring)
-{
-	f3rp70_m3cpu_event_report_error(context, error, stage, ring);
 }
 
 static int f3rp70_m3cpu_event_read_ring(struct f3rp70_m3cpu *cpu,
@@ -151,36 +127,16 @@ static int f3rp70_m3cpu_event_publish_pop(void *context, unsigned int ring,
 	return f3rp70_bus_cpu_write16(cpu->bus, off, pop);
 }
 
-static long f3rp70_m3cpu_event_msgsnd(void *context, int qid, long type,
-				      const void *text, size_t size)
-{
-	struct f3rp70_m3cpu *cpu = context;
-	long ret = f3rp70_do_msgsnd(qid, type, text, size);
-
-	if (!ret) {
-		cpu->sndcnt++;
-		return 0;
-	}
-
-	cpu->failures++;
-	dev_warn_ratelimited(cpu->dev,
-			     "CPU notify msgsnd failed: qid=%d err=%ld\n",
-			     qid, ret);
-	/* Keep draining so a full or closed user queue does not wedge the ring. */
-	return 0;
-}
-
 static int f3rp70_m3cpu_event_handle(void *context,
 				     enum f3rp70_m3cpu_event_kind kind,
 				     unsigned int ring,
 				     const unsigned char *event, size_t size)
 {
 	struct f3rp70_m3cpu *cpu = context;
-	const struct f3rp70_m3cpu_sender sender = {
-		.context = cpu,
-		.send = f3rp70_m3cpu_event_msgsnd,
-	};
+	struct f3rp70_m3cpu_message msg;
 	unsigned int slot;
+	long send_ret;
+	int qid, ret;
 
 	/*
 	 * DCA rings 0..3 carry subunit events (0x04/0x00) per slot 1..4,
@@ -188,7 +144,6 @@ static int f3rp70_m3cpu_event_handle(void *context,
 	 * SIGNAL 0x80/0x03) indexed by F3RP70_M3CPU_SLOTS + src_slot - 1.
 	 */
 	if (kind == F3RP70_M3CPU_EVENT_SUBUNIT && ring < F3RP70_M3CPU_SLOTS) {
-		atomic_set(&cpu->pending_subunit_sync, 1);
 		if (!cpu->removing)
 			schedule_work(&cpu->subunit_sync_work);
 		return 0;
@@ -206,10 +161,34 @@ static int f3rp70_m3cpu_event_handle(void *context,
 				     kind, ring, size);
 		return 0;
 	}
+
 	slot = ring - F3RP70_M3CPU_SLOTS + 1;
-	return f3rp70_m3cpu_signal_notify(cpu->qid[slot - 1], slot,
-					  event, size, &sender);
+	ret = f3rp70_m3cpu_signal_decode(slot, event, size, &msg);
+	if (ret)
+		return ret;
+	qid = cpu->qid[slot - 1];
+	if (qid < 0)
+		return 0;
+
+	send_ret = f3rp70_do_msgsnd(qid, F3RP70_M3CPU_MSGTYPE, &msg,
+				    sizeof(msg));
+	if (send_ret) {
+		cpu->failures++;
+		dev_warn_ratelimited(cpu->dev,
+				     "CPU notify msgsnd failed: qid=%d err=%ld\n",
+				     qid, send_ret);
+		/* Keep draining so a full or closed user queue does not wedge the ring. */
+	}
+	return 0;
 }
+
+static const struct f3rp70_m3cpu_event_ring_ops f3rp70_m3cpu_event_ring_ops = {
+	.snapshot = f3rp70_m3cpu_event_snapshot,
+	.read = f3rp70_m3cpu_event_read_byte,
+	.handle = f3rp70_m3cpu_event_handle,
+	.publish_pop = f3rp70_m3cpu_event_publish_pop,
+	.failed = f3rp70_m3cpu_event_report_error,
+};
 
 int __f3rp70_m3cpu_event_register(struct f3rp70_m3cpu *cpu, unsigned int slot,
 				  bool enable, int qid)
@@ -239,7 +218,6 @@ int __f3rp70_m3cpu_event_register(struct f3rp70_m3cpu *cpu, unsigned int slot,
 	if (ret)
 		return ret;
 	cpu->qid[slot - 1] = target_qid;
-	__f3rp70_m3cpu_event_update_irq_locked(cpu);
 	return 0;
 }
 
@@ -489,12 +467,9 @@ void __f3rp70_m3cpu_event_subunit_sync_work(struct work_struct *work)
 {
 	struct f3rp70_m3cpu *cpu = container_of(work, struct f3rp70_m3cpu,
 						subunit_sync_work);
-	bool changed = false;
 	int ret;
 
-	if (!atomic_xchg(&cpu->pending_subunit_sync, 0))
-		return;
-	ret = f3rp70_bus_subunit_sync_addon(cpu->bus, 0U, &changed);
+	ret = f3rp70_bus_subunit_sync_addon(cpu->bus, 0U, NULL);
 	if (ret && ret != -ENODEV && ret != -EACCES)
 		dev_warn_ratelimited(cpu->dev,
 				     "add-on subunit IOT sync failed: %d\n",
@@ -538,14 +513,6 @@ void __f3rp70_m3cpu_event_stop(struct f3rp70_m3cpu *cpu)
 irqreturn_t __f3rp70_m3cpu_event_irq_thread(int irq, void *context)
 {
 	struct f3rp70_m3cpu *cpu = context;
-	const struct f3rp70_m3cpu_event_ring_ops ops = {
-		.context = cpu,
-		.snapshot = f3rp70_m3cpu_event_snapshot,
-		.read = f3rp70_m3cpu_event_read_byte,
-		.handle = f3rp70_m3cpu_event_handle,
-		.publish_pop = f3rp70_m3cpu_event_publish_pop,
-		.failed = f3rp70_m3cpu_event_ring_failed,
-	};
 	irqreturn_t handled = IRQ_NONE;
 	int ret;
 
@@ -566,7 +533,8 @@ irqreturn_t __f3rp70_m3cpu_event_irq_thread(int irq, void *context)
 		goto unlock;
 	}
 
-	f3rp70_m3cpu_event_ring_drain(&cpu->ring_state, &ops);
+	f3rp70_m3cpu_event_ring_drain(&cpu->ring_state,
+				      &f3rp70_m3cpu_event_ring_ops, cpu);
 unlock:
 	mutex_unlock(&cpu->lock);
 	return handled;

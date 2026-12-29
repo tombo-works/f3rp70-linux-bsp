@@ -110,9 +110,11 @@ f3rp70_phy_dump_driver_validate_mmd_req(const struct f3rp70_phy_dump_mmd_read *r
 }
 
 /*
- * Lock order: rtnl_lock() -> phydev->lock -> phy_lock_mdio_bus().
- * Holding the MDIO bus lock across the 4-step C22 indirect MMD transaction
- * prevents phylib polling from interleaving MII_MMD_CTRL/DATA accesses.
+ * Three-level lock order required by phylib:
+ *   rtnl_lock() -> phydev->lock -> phy_lock_mdio_bus().
+ * RTNL pins netdev->phydev attachment, phydev->lock serializes against the
+ * phylib state machine, and the MDIO bus lock keeps the 4-step C22 indirect
+ * MMD (MII_MMD_CTRL/DATA) sequence atomic against phylib polling.
  */
 static int f3rp70_phy_dump_driver_mmd_read(unsigned long argument)
 {
@@ -248,21 +250,16 @@ f3rp70_phy_dump_driver_resolve_conv_node(struct device_node *converter_np,
 		put_device(&bus->dev);
 		return -ENODEV;
 	}
-
-	*stage = "mdio-identity";
-	if (mdiodev->bus != bus || mdiodev->addr != converter_addr) {
-		put_device(&mdiodev->dev);
-		put_device(&bus->dev);
-		return -EINVAL;
-	}
 	put_device(&mdiodev->dev);
 	*bus_out = bus;
 	return 0;
 }
 
 /*
- * Resolves the unique xlnx,gmii-to-rgmii-1.0 converter MDIO bus referencing
- * phydev. Caller owns the returned mii_bus device reference on success.
+ * Resolves the xlnx,gmii-to-rgmii-1.0 converter MDIO bus referencing phydev.
+ * On F3RP70-2L, eth1's KSZ9031 PHY sits on &gem0/mdio while its gmii-to-rgmii
+ * converter sits on &gem1/mdio, so phydev->mdio.bus cannot be used directly.
+ * Caller owns the returned mii_bus device reference on success.
  */
 static int f3rp70_phy_dump_driver_find_converter_bus(struct phy_device *phydev,
 						     unsigned int converter_addr,
@@ -272,9 +269,7 @@ static int f3rp70_phy_dump_driver_find_converter_bus(struct phy_device *phydev,
 	struct device_node *converter_np;
 	struct device_node *phy_np = phydev->mdio.dev.of_node;
 	struct device_node *converter_phy_np;
-	struct mii_bus *found_bus = NULL;
-	struct mii_bus *bus;
-	int result = -ENODEV;
+	int result;
 
 	*stage = "phy-node";
 	if (!phy_np)
@@ -297,35 +292,13 @@ static int f3rp70_phy_dump_driver_find_converter_bus(struct phy_device *phydev,
 
 		result = f3rp70_phy_dump_driver_resolve_conv_node(converter_np,
 								  converter_addr,
-								  &bus, stage);
-		if (result) {
-			of_node_put(converter_np);
-			goto out;
-		}
-
-		if (found_bus) {
-			*stage = "duplicate-converter";
-			put_device(&bus->dev);
-			put_device(&found_bus->dev);
-			found_bus = NULL;
-			result = -EEXIST;
-			of_node_put(converter_np);
-			goto out;
-		}
-
-		found_bus = bus;
-		result = 0;
-	}
-
-out:
-	if (result) {
-		if (found_bus)
-			put_device(&found_bus->dev);
+								  bus_out,
+								  stage);
+		of_node_put(converter_np);
 		return result;
 	}
 
-	*bus_out = found_bus;
-	return 0;
+	return -ENODEV;
 }
 
 static int f3rp70_phy_dump_driver_converter_read(unsigned long argument)
@@ -375,43 +348,40 @@ static int f3rp70_phy_dump_driver_converter_read(unsigned long argument)
 	stage = "bus-id";
 	if (strscpy(request.bus_id, bus->id, sizeof(request.bus_id)) < 0) {
 		result = -EOVERFLOW;
-		goto put_bus;
+		goto unlock_rtnl;
 	}
 
 	stage = "read";
 	result = mdiobus_read(bus, converter_addr, F3RP70_PHY_DUMP_CONVERTER_REG);
 	if (result < 0)
-		goto put_bus;
+		goto unlock_rtnl;
 
 	request.converter_addr = converter_addr;
 	request.value = result;
 	result = 0;
 
-put_bus:
-	if (result)
-		pr_err_ratelimited("f3rp70-phy-dump: converter if=%s ifindex=%u phy=%u addr=%d bus=%s reg=0x%02x stage=%s error=%d\n",
-				   netdev->name, request.ifindex,
-				   request.phy_addr, converter_addr, bus->id,
-				   F3RP70_PHY_DUMP_CONVERTER_REG, stage,
-				   result);
-	put_device(&bus->dev);
 unlock_rtnl:
-	if (result && !bus) {
+	if (result) {
+		const char *ifname = netdev ? netdev->name : "unknown";
+		const char *bus_id = bus ? bus->id : "none";
+
 		if (result == -ENETDOWN)
-			pr_warn_ratelimited("f3rp70-phy-dump: converter if=%s ifindex=%u phy=%u addr=%d reg=0x%02x stage=%s error=%d\n",
-					    netdev ? netdev->name : "unknown",
-					    request.ifindex, request.phy_addr,
-					    converter_addr,
+			pr_warn_ratelimited("f3rp70-phy-dump: converter if=%s ifindex=%u phy=%u addr=%d bus=%s reg=0x%02x stage=%s error=%d\n",
+					    ifname, request.ifindex,
+					    request.phy_addr, converter_addr,
+					    bus_id,
 					    F3RP70_PHY_DUMP_CONVERTER_REG,
 					    stage, result);
 		else
-			pr_err_ratelimited("f3rp70-phy-dump: converter if=%s ifindex=%u phy=%u addr=%d reg=0x%02x stage=%s error=%d\n",
-					   netdev ? netdev->name : "unknown",
-					   request.ifindex, request.phy_addr,
-					   converter_addr,
+			pr_err_ratelimited("f3rp70-phy-dump: converter if=%s ifindex=%u phy=%u addr=%d bus=%s reg=0x%02x stage=%s error=%d\n",
+					   ifname, request.ifindex,
+					   request.phy_addr, converter_addr,
+					   bus_id,
 					   F3RP70_PHY_DUMP_CONVERTER_REG,
 					   stage, result);
 	}
+	if (bus)
+		put_device(&bus->dev);
 	if (netdev)
 		dev_put(netdev);
 	rtnl_unlock();

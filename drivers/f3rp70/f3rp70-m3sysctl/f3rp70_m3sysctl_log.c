@@ -28,9 +28,9 @@ static int f3rp70_m3sysctl_log_proc_open(struct inode *inode, struct file *file)
 	int ret;
 
 	/* Reject early before allocating the snapshot buffer when SRAM is absent. */
-	mutex_lock(&priv->lifetime_lock);
+	mutex_lock(&priv->lock);
 	unavailable = priv->removing || !priv->sram;
-	mutex_unlock(&priv->lifetime_lock);
+	mutex_unlock(&priv->lock);
 	if (unavailable)
 		return -ENODEV;
 
@@ -44,14 +44,14 @@ static int f3rp70_m3sysctl_log_proc_open(struct inode *inode, struct file *file)
 		goto err_free_log_file;
 	}
 
-	mutex_lock(&priv->lifetime_lock);
+	mutex_lock(&priv->lock);
 	if (priv->removing || !priv->sram)
 		ret = -ENODEV;
 	else
 		ret = f3rp70_sram_log_read(priv->sram, scratch,
 					   F3RP70_SRAM_LOG_RENDER_CAPACITY,
 					   &log_file->length);
-	mutex_unlock(&priv->lifetime_lock);
+	mutex_unlock(&priv->lock);
 	if (ret)
 		goto err_free_scratch;
 

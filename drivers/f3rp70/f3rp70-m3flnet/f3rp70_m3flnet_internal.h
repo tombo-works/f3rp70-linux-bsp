@@ -104,6 +104,7 @@ struct f3rp70_m3flnet {
 	bool started;
 	bool ms_mode;
 	int ticks;
+	u32 period_gen;
 	unsigned int active_table;
 
 	unsigned int modnum;
@@ -168,12 +169,9 @@ void __f3rp70_m3flnet_io_cache_stninf_locked(struct f3rp70_m3flnet *flnet,
 int __f3rp70_m3flnet_io_read_sts_locked(struct f3rp70_m3flnet *flnet,
 					unsigned int table_no,
 					struct f3rp70_m3flnet_flmbuf *out);
-int __f3rp70_m3flnet_io_read_com1_locked(struct f3rp70_m3flnet *flnet,
-					 unsigned int table_no, u16 l_address,
-					 u16 l_size);
-int __f3rp70_m3flnet_io_read_com2_locked(struct f3rp70_m3flnet *flnet,
-					 unsigned int table_no, u16 w_address,
-					 u16 w_size);
+int __f3rp70_m3flnet_io_read_com_locked(struct f3rp70_m3flnet *flnet,
+					unsigned int table_no, bool is_com2,
+					u16 address, u16 size);
 int __f3rp70_m3flnet_io_refresh_myinf_locked(struct f3rp70_m3flnet *flnet,
 					     unsigned int table_no,
 					     struct f3rp70_m3flnet_myinf *out,
@@ -186,7 +184,6 @@ int __f3rp70_m3flnet_io_write_flcom12_locked(struct f3rp70_m3flnet *flnet,
 
 /* Refresh worker (f3rp70_m3flnet_refresh.c). */
 int __f3rp70_m3flnet_refresh_clamp_period(int period, bool ms_mode);
-void __f3rp70_m3flnet_refresh_cycle(struct f3rp70_m3flnet *flnet);
 int __f3rp70_m3flnet_refresh_thread(void *data);
 
 #endif

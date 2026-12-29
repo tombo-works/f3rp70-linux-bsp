@@ -21,6 +21,11 @@
 /* Legacy 4.14 BurstIow() retries once on a transient IODMAC bus error (-EIO). */
 #define F3RP70_BUS_DMA_FLC_MAX_ATTEMPTS		2U
 
+/*
+ * m3io DMA splits start and wait across two separate ioctls. Bound channel 3
+ * ownership with a 500 ms TTL so a user process killed mid-sequence cannot
+ * leave m3flnet permanently starved with -EBUSY until reboot.
+ */
 static bool f3rp70_bus_dma_ch3_io_active_locked(struct f3rp70_bus *bus)
 {
 	if (!bus->dma_ch3_io_busy)

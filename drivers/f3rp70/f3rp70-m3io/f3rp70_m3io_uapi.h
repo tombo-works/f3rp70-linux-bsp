@@ -228,4 +228,13 @@ struct m3io_mem_access {
 #define READ_DPRAM_AREA			M3IO_READ_DPRAM_AREA
 #define WRITE_DPRAM_AREA		M3IO_WRITE_DPRAM_AREA
 
+/* SysV IPC message payload sent via msgrcv() for I/O interrupt notifications. */
+#define F3RP70_M3IO_MSGTYPE		1L
+
+struct f3rp70_m3io_irq_message {
+	__s32 unit;
+	__s32 slot;
+	__s32 channel;
+};
+
 #endif

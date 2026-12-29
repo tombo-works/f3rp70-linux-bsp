@@ -19,6 +19,8 @@
 #include "f3rp70_bus_irq_table.h"
 #include "f3rp70_bus_subunit.h"
 
+#define F3RP70_BUS_MAX_CHILDREN	4
+
 struct platform_device;
 
 /*
@@ -45,17 +47,13 @@ struct f3rp70_bus {
 	bool dma_ch3_io_busy;
 	ktime_t dma_ch3_io_deadline;
 	bool wdt_live;
-	bool pl_icr_ready;
 	atomic_t iot_gen;
 	struct blocking_notifier_head iot_notifier;
 	struct f3rp70_bus_subunit_maf_cache maf_cache;
 	void __iomem *base[F3RP70_BUS_REG_COUNT];
 	struct f3rp70_bus_mmio_ops ops;
 	struct f3rp70_bus_system system;
-	struct platform_device *io_child;
-	struct platform_device *cpu_child;
-	struct platform_device *ras_child;
-	struct platform_device *wdt_child;
+	struct platform_device *children[F3RP70_BUS_MAX_CHILDREN];
 };
 
 static inline int __f3rp70_bus_lock_live(struct f3rp70_bus *bus)
